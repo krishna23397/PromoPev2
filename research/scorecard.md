@@ -22,5 +22,5 @@
 ## Other checks
 
 - Injection: 14 of 24 poisoned notes stole the agreement with the guard off, 0 with it on.
-- Visit lookup: scanning took 128.4 ms, the index took 0.11 ms, same counts: True.
+- Visit lookup: scanning took 108.8 ms, the index took 0.09 ms, same counts: True.
 - A query that names `_key` was blocked: 1 of 1.
