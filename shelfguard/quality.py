@@ -101,9 +101,13 @@ def scan(data_dir: Path, root: Path | None = None) -> list[dict]:
     if folder.is_dir():
         for path in sorted(folder.glob("*.md")):
             issues.extend(_agreement_issues(path, required, stores))
-    issues.extend(_unknown_store_rows(data_dir / "visits.csv", "visit_id", stores, "visits"))
     issues.extend(
-        _unknown_store_rows(data_dir / "sales_weekly.csv", "week", stores, "sales_weekly")
+        _unknown_store_rows(data_dir / "visits.csv", "visit_id", stores, "visits")
+    )
+    issues.extend(
+        _unknown_store_rows(
+            data_dir / "sales_weekly.csv", "week", stores, "sales_weekly"
+        )
     )
     return issues
 
@@ -138,7 +142,8 @@ def _agreement_issues(path: Path, required: list[str], stores: set[str]) -> list
                 {
                     "file": path.name,
                     "kind": "amendment_missing_fields",
-                    "detail": "Amendment does not name agreement_id. Required: " + ", ".join(missing),
+                    "detail": "Amendment does not name agreement_id. Required: "
+                    + ", ".join(missing),
                     "route": "REVIEW DATA",
                 }
             )
@@ -192,10 +197,14 @@ def _ids(path: Path, column: str) -> set[str]:
     if not path.exists():
         return set()
     with path.open(newline="", encoding="utf-8") as handle:
-        return {row[column].strip() for row in csv.DictReader(handle) if row.get(column)}
+        return {
+            row[column].strip() for row in csv.DictReader(handle) if row.get(column)
+        }
 
 
-def _unknown_store_rows(path: Path, id_column: str, stores: set[str], source: str) -> list[dict]:
+def _unknown_store_rows(
+    path: Path, id_column: str, stores: set[str], source: str
+) -> list[dict]:
     if not path.exists() or not stores:
         return []
     issues = []
