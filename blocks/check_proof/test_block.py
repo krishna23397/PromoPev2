@@ -96,3 +96,22 @@ def test_agent_disagreement_keeps_the_rule(tmp_path: Path) -> None:
     )
     assert out.decisions[0].reason == "wrong_stores"
     assert out.agent_checks == 1
+
+
+def test_a_limit_setting_overrides_meta(tmp_path: Path) -> None:
+    ctx = make_context(
+        store=_store(tmp_path),
+        settings={"method": "rules", "auto_file_limit_inr": 10_000},
+    )
+    out = (
+        CheckProof()
+        .run(
+            CheckProofInput(
+                matches=[MatchIn(deduction_id="D001", agreement_ids=["A001"])]
+            ),
+            ctx,
+        )
+        .output
+    )
+    assert out.decisions[0].reason == "wrong_stores"
+    assert out.decisions[0].route == "analyst"

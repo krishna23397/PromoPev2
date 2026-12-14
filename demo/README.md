@@ -1,5 +1,23 @@
 # demo/
 
+## The ShelfGuard desk
+
+```bash
+make ui DATA_DIR=data/out     # open http://127.0.0.1:8765
+```
+
+- **Settings** sets up a run: a fresh seed (written to `data/demo/`) or any folder in the
+  shared schema (for example the other team's data), the matching method, the injection
+  guard, the auto-file limit, rules or agent with its caps, and whether the model from
+  `.env` is used. **Run** repeats the last settings. Every run is a dry run.
+- The strip under the header shows the pass test against the answer key, and
+  **Got wrong** lists every line that differs from it. A folder with no `_key/` is run but
+  not scored.
+- The rail groups every outcome: filed, needs a person, left alone, tricky notes, and the
+  planted traps from the answer key.
+- A line shows the rule checks in order with the numbers behind each one, the deal terms
+  after amendments (and which amendment changed them), the evidence, and that month's visits.
+
 Anything that helps you show your use case: a Streamlit or Gradio app, a notebook,
 slides, a script that replays a run record, an agent framework (LangChain, CrewAI,
 LangGraph, and so on).

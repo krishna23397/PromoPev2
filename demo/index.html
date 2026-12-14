@@ -10,165 +10,173 @@
        the current place. Gold is for something that still needs a person. */
     :root {
       --aui-font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      --aui-radius-lg: 12px;
+      --radius: 12px;
       --page-bg: #f7f7f7;
-      --page-surface: #ffffff;
-      --page-app: #ffffff;
-      --page-line: #ececec;
-      --page-ink: #171717;
-      --page-muted: #6b6878;
+      --surface: #ffffff;
+      --line: #ececec;
+      --ink: #171717;
+      --muted: #6b6878;
       --brand: #5c0099;
       --brand-fill: rgba(92, 0, 153, 0.08);
-      --gold: #fdc500;
       --rail-bg: #f5f0fa;
       --rail-ink: #2a1f38;
       --rail-muted: #655c73;
       --rail-line: #e4d9ef;
       --rail-active-bg: #eadcf8;
-      --rail-active-fg: #5c0099;
-      --chip-ok-fg: #166534;
-      --chip-ok-bg: #e9f6ed;
-      --chip-gold-fg: #935f00;
-      --chip-gold-bg: #fdf0d0;
-      --chip-neutral-fg: #616161;
-      --chip-neutral-bg: #f0f0f0;
-      --chip-danger-fg: #b91c1c;
-      --chip-danger-bg: #fef2f2;
-      --btn-primary: #5c0099;
+      --ok-fg: #166534; --ok-bg: #e9f6ed;
+      --gold-fg: #935f00; --gold-bg: #fdf0d0;
+      --neutral-fg: #616161; --neutral-bg: #f0f0f0;
+      --danger-fg: #b91c1c; --danger-bg: #fef2f2;
       --card-lift: 0 0 0 1px #e4e1e9, 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 12px -2px rgba(16, 24, 40, 0.10);
     }
     * { box-sizing: border-box; }
     html, body { height: 100%; }
-    body {
-      margin: 0;
-      font-family: var(--aui-font);
-      font-size: 14px;
-      color: var(--page-ink);
-      background: var(--page-app);
-      -webkit-font-smoothing: antialiased;
-    }
-    button, input { font: inherit; color: inherit; }
+    body { margin: 0; font-family: var(--aui-font); font-size: 14px; color: var(--ink); background: var(--surface); -webkit-font-smoothing: antialiased; }
+    button, input, select { font: inherit; color: inherit; }
     h1, h2, h3, p { margin: 0; }
-    .muted { color: var(--page-muted); }
+    .muted { color: var(--muted); }
     .small { font-size: 12px; }
-    .studio { height: 100vh; display: grid; grid-template-rows: 52px minmax(0, 1fr); background: var(--page-app); }
-    .app-header {
-      display: flex; align-items: center; gap: 12px;
-      height: 52px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--page-line);
-    }
-    .logo { height: 22px; width: auto; display: block; }
-    .sep { width: 1px; height: 20px; background: var(--page-line); }
-    .usecase { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-    .usecase strong { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
-    .header-end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-    #status { max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    label.seed { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--page-muted); }
-    input[type="number"], #q {
+    .studio { height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px auto minmax(0, 1fr); }
+    .app-header { display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); }
+    .logo { height: 22px; display: block; }
+    .sep { width: 1px; height: 20px; background: var(--line); }
+    .usecase { display: flex; align-items: baseline; gap: 8px; }
+    .usecase strong { font-weight: 600; letter-spacing: -0.01em; }
+    .header-end { flex: 1; display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; }
+    #status { min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .header-end .btn { flex: none; }
+    .btn { height: 32px; padding: 0 14px; border-radius: 10px; cursor: pointer; font-weight: 600; border: 1px solid #e4e1e9; background: #fff; }
+    .btn.primary { border: 0; background: var(--brand); color: #fff; }
+    .btn.primary:hover:not(:disabled) { background: #6b12ad; }
+    .btn:disabled { opacity: 0.5; cursor: wait; }
+    input[type="number"], input[type="text"], select, #q, #question {
       height: 32px; border: 1px solid #e4e1e9; border-radius: 10px; background: #fff; padding: 0 10px;
     }
-    input[type="number"] { width: 88px; }
-    input:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
-    button.go {
-      height: 32px; padding: 0 14px; border: 0; border-radius: 10px; cursor: pointer;
-      background: var(--btn-primary); color: #fff; font-weight: 600;
-    }
-    button.go:disabled { opacity: 0.5; cursor: wait; }
-    button.go:hover:not(:disabled) { background: #6b12ad; }
-    .frame {
-      min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 8px;
-      padding: 8px 12px 12px; background: var(--page-bg);
-    }
-    .dock, .detail {
-      min-width: 0; min-height: 0; overflow: hidden;
-      background: var(--page-surface); border: 1px solid var(--page-line); border-radius: var(--aui-radius-lg);
-    }
-    .dock { display: grid; grid-template-columns: 212px minmax(0, 1fr); }
-    .rail {
-      display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto;
-      padding: 10px 8px; background: var(--rail-bg); color: var(--rail-ink);
-      border-right: 1px solid var(--rail-line);
-    }
-    .rail__group { padding: 8px 10px 4px; font-size: 12px; font-weight: 500; color: var(--rail-muted); }
-    .rail button {
-      width: 100%; display: flex; justify-content: space-between; gap: 8px; align-items: center;
-      text-align: left; background: transparent; border: 0; border-radius: 8px;
-      padding: 8px 10px; cursor: pointer; color: var(--rail-ink);
-    }
+    input:focus, select:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+    /* score strip */
+    .strip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; background: var(--page-bg); border-bottom: 1px solid var(--line); font-size: 12px; }
+    .pill { display: inline-flex; gap: 6px; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+    .pill b { font-variant-numeric: tabular-nums; }
+    .pill.ok { color: var(--ok-fg); background: var(--ok-bg); border-color: transparent; }
+    .pill.bad { color: var(--danger-fg); background: var(--danger-bg); border-color: transparent; }
+    .pill.gold { color: var(--gold-fg); background: var(--gold-bg); border-color: transparent; }
+    button.pill { cursor: pointer; }
+    .strip .cfg { flex: 1 1 260px; min-width: 0; text-align: right; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .frame { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 8px; padding: 8px 12px 12px; background: var(--page-bg); }
+    .dock, .detail { min-width: 0; min-height: 0; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+    .dock { display: grid; grid-template-columns: 236px minmax(0, 1fr); }
+    .rail { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow: auto; padding: 8px; background: var(--rail-bg); color: var(--rail-ink); border-right: 1px solid var(--rail-line); }
+    .rail__group { padding: 10px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--rail-muted); }
+    .rail button { width: 100%; display: flex; justify-content: space-between; gap: 8px; align-items: center; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 7px 10px; cursor: pointer; color: var(--rail-ink); }
     .rail button small { color: var(--rail-muted); font-variant-numeric: tabular-nums; }
-    .rail button[aria-current="page"] {
-      background: var(--rail-active-bg); color: var(--rail-active-fg); font-weight: 600;
-      box-shadow: inset 3px 0 0 var(--brand);
-    }
-    .rail button[aria-current="page"] small { color: var(--rail-active-fg); }
-    .rail button:disabled { color: var(--rail-muted); cursor: default; }
+    .rail button[aria-current="page"] { background: var(--rail-active-bg); color: var(--brand); font-weight: 600; box-shadow: inset 3px 0 0 var(--brand); }
+    .rail button:disabled { opacity: 0.45; cursor: default; }
+    .rail button.missed small { color: var(--danger-fg); font-weight: 700; }
     .work { min-height: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
-    .ask { padding: 10px 12px 8px; border-bottom: 1px solid var(--page-line); display: flex; flex-direction: column; gap: 8px; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; }
+    .stats button { text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; box-shadow: var(--card-lift); }
+    .stats button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--brand), var(--card-lift); background: var(--brand-fill); }
+    .stat__value { display: block; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .ask { padding: 10px 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
     .modes { display: flex; gap: 6px; }
-    .modes button {
-      height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--page-line);
-      background: transparent; cursor: pointer; font-weight: 600;
-    }
+    .modes button { height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: transparent; cursor: pointer; font-weight: 600; }
     .modes button[aria-pressed="true"] { background: var(--rail-bg); color: var(--brand); border-color: transparent; }
     #askform { display: flex; gap: 8px; }
-    #question { flex: 1; height: 32px; border: 1px solid var(--page-line); border-radius: 8px; padding: 0 10px; }
-    #answer { max-height: 140px; overflow: auto; }
+    #question { flex: 1; }
+    #answer { max-height: 150px; overflow: auto; }
     #answer p { margin: 4px 0; }
     .barline { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; font-size: 12px; }
     .bar { display: block; height: 8px; background: var(--brand); border-radius: 4px; }
-    table.mini { width: 100%; font-size: 12px; margin-top: 6px; }
-    table.mini td { padding: 2px 6px 2px 0; }
-    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; }
-    .stats button {
-      text-align: left; background: #fff; border: 1px solid var(--page-line); border-radius: 12px;
-      padding: 12px 14px; cursor: pointer; box-shadow: var(--card-lift);
-    }
-    .stats button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--brand), var(--card-lift); background: var(--brand-fill); }
-    .stat__value { display: block; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-    .sheet { min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--page-line); }
+    table.mini { width: 100%; font-size: 12px; margin-top: 6px; border-collapse: collapse; }
+    table.mini td, table.mini th { padding: 3px 6px 3px 0; border-top: 1px solid var(--line); text-align: left; }
+    .sheet { min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
     .listhead { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
     #q { flex: 1; }
-    .rows { min-height: 0; overflow: auto; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: 9px 12px; border-top: 1px solid var(--page-line); }
-    th { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--page-muted); font-weight: 500; white-space: nowrap; border-top: 0; }
-    tbody tr { cursor: pointer; }
-    tbody tr[aria-current="true"] { background: var(--brand-fill); }
-    .chip { display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 600; }
-    .auto_filed { color: var(--chip-ok-fg); background: var(--chip-ok-bg); }
-    .analyst { color: var(--chip-gold-fg); background: var(--chip-gold-bg); }
-    .none { color: var(--chip-neutral-fg); background: var(--chip-neutral-bg); }
-    .pager {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 8px 12px; border-top: 1px solid var(--page-line); background: var(--page-surface);
-    }
-    .pager button {
-      height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid #e4e1e9; background: #fff; cursor: pointer;
-    }
+    .rows { min-height: 0; overflow: auto; position: relative; }
+    table.list { width: 100%; border-collapse: collapse; }
+    table.list th, table.list td { text-align: left; padding: 9px 12px; border-top: 1px solid var(--line); }
+    table.list th { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); font-weight: 500; border-top: 0; position: sticky; top: 0; background: #fff; }
+    table.list tbody tr { cursor: pointer; }
+    table.list tbody tr:hover { background: #faf8fc; }
+    table.list tbody tr[aria-current="true"] { background: var(--brand-fill); }
+    .num { text-align: right !important; font-variant-numeric: tabular-nums; }
+    .chip { display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .auto_filed { color: var(--ok-fg); background: var(--ok-bg); }
+    .analyst { color: var(--gold-fg); background: var(--gold-bg); }
+    .none { color: var(--neutral-fg); background: var(--neutral-bg); }
+    .chip.miss { color: var(--danger-fg); background: var(--danger-bg); }
+    .pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
+    .pager button { height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid #e4e1e9; background: #fff; cursor: pointer; }
     .pager button:disabled { opacity: 0.4; cursor: default; }
-    .pager span { font-size: 12px; color: var(--page-muted); font-variant-numeric: tabular-nums; }
-    .detail { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
-    .phead { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--page-line); }
-    .phead__tile {
-      width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center;
-      background: var(--brand-fill); color: var(--brand); font-weight: 700; font-size: 13px;
-    }
-    .phead h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+    .pager span { font-size: 12px; color: var(--muted); }
+
+    /* run overlay */
+    .runbox { position: absolute; inset: 0; background: rgba(255,255,255,0.94); display: none; padding: 20px; overflow: auto; }
+    .runbox.on { display: block; }
+    .steps { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin: 12px 0; }
+    .steps div { border-radius: 8px; padding: 8px; font-size: 11px; background: var(--neutral-bg); color: var(--neutral-fg); text-align: center; }
+    .steps div.done { background: var(--ok-bg); color: var(--ok-fg); font-weight: 600; }
+    .steps div.now { background: var(--brand-fill); color: var(--brand); font-weight: 600; }
+    .steps div.failed { background: var(--danger-bg); color: var(--danger-fg); }
+    .runbox pre { font: 12px/1.45 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; margin: 0; }
+
+    /* detail */
+    .detail { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+    .phead { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+    .phead__tile { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--brand-fill); color: var(--brand); font-weight: 700; font-size: 13px; }
+    .phead h2 { font-size: 16px; font-weight: 600; }
     .detail__body { min-height: 0; overflow: auto; padding: 14px 16px 18px; }
-    .story { margin: 10px 0 14px; line-height: 1.5; font-size: 13px; }
-    dl { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px 12px; margin: 0 0 14px; font-size: 13px; }
-    dt { color: var(--page-muted); }
-    dd { margin: 0; }
-    .note { margin: 0 0 14px; color: var(--page-muted); font-size: 13px; line-height: 1.5; }
-    .quote { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--page-bg); font-size: 13px; }
+    .story { margin: 0 0 12px; line-height: 1.5; font-size: 13px; }
+    .routebox { padding: 8px 10px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
+    h3.section { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin: 16px 0 8px; }
+    ol.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    ol.checks li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; font-size: 13px; line-height: 1.45; }
+    .mark { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+    .mark.pass { background: var(--ok-bg); color: var(--ok-fg); }
+    .mark.fail { background: var(--danger-bg); color: var(--danger-fg); }
+    .mark.partial { background: var(--gold-bg); color: var(--gold-fg); }
+    .mark.skip { background: var(--neutral-bg); color: var(--neutral-fg); }
+    li.skip { color: var(--muted); }
+    dl { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: 13px; }
+    dt { color: var(--muted); }
+    dd { margin: 0; word-break: break-word; }
+    .note { padding: 8px 10px; border-radius: 8px; background: var(--page-bg); font-size: 13px; line-height: 1.5; }
+    .quote { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--page-bg); font-size: 13px; }
     .quote b { display: block; font-size: 12px; margin-bottom: 2px; }
-    details { border-top: 1px solid var(--page-line); }
-    summary { padding: 10px 16px; cursor: pointer; font-size: 12px; color: var(--page-muted); }
-    pre { margin: 0; padding: 0 16px 12px; white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; color: var(--page-muted); }
-    @media (max-width: 980px) {
-      .frame { grid-template-columns: 1fr; overflow: auto; }
-      .dock { grid-template-columns: 1fr; }
-      .rail { border-right: 0; border-bottom: 1px solid var(--rail-line); max-height: 240px; }
+    .term { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+    .term h4 { margin: 0 0 6px; font-size: 13px; }
+    .changed { color: var(--gold-fg); font-weight: 600; }
+    .missbox { border: 1px solid #f5c2c2; background: var(--danger-bg); border-radius: 10px; padding: 10px; font-size: 13px; margin-bottom: 12px; }
+    details.fold { border-top: 1px solid var(--line); margin-top: 14px; }
+    details.fold summary { padding: 10px 0; cursor: pointer; font-size: 12px; color: var(--muted); }
+    .yes { color: var(--ok-fg); } .no { color: var(--danger-fg); }
+
+    /* settings dialog */
+    dialog { border: 0; border-radius: 14px; padding: 0; width: min(640px, 94vw); box-shadow: 0 20px 60px rgba(0,0,0,0.25); }
+    dialog::backdrop { background: rgba(20, 10, 30, 0.35); }
+    .dlg-head { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+    .dlg-body { padding: 8px 20px 4px; max-height: 70vh; overflow: auto; }
+    .dlg-foot { padding: 14px 20px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; }
+    fieldset { border: 0; padding: 12px 0; margin: 0; border-bottom: 1px solid var(--line); }
+    fieldset:last-child { border-bottom: 0; }
+    legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+    .field { display: grid; grid-template-columns: 170px 1fr; gap: 10px; align-items: center; margin: 8px 0; }
+    .field label { color: var(--muted); font-size: 13px; }
+    .hint { font-size: 12px; color: var(--muted); margin: 2px 0 0; grid-column: 2; }
+    .radio { display: flex; gap: 14px; }
+    .radio label { color: var(--ink); display: flex; gap: 6px; align-items: center; }
+    .err { color: var(--danger-fg); font-size: 13px; }
+
+    @media (max-width: 1100px) {
+      .frame { grid-template-columns: minmax(0, 1fr); overflow: auto; }
+      .dock { grid-template-columns: minmax(0, 1fr); }
+      .rail { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 6px; border-right: 0; border-bottom: 1px solid var(--rail-line); max-height: 300px; }
+      .rail__group { grid-column: 1 / -1; }
+      .detail { min-height: 70vh; }
       .studio { height: auto; min-height: 100vh; }
+      .steps { grid-template-columns: repeat(4, 1fr); }
     }
   </style>
 </head>
@@ -177,45 +185,33 @@
     <header class="app-header">
       <img class="logo" src="/logo-roizor.svg" alt="ROIzor" />
       <span class="sep"></span>
-      <div class="usecase">
-        <strong>ShelfGuard</strong>
-        <span class="chip none">Statement 3</span>
-      </div>
+      <div class="usecase"><strong>ShelfGuard</strong><span class="chip none">Statement 3 · PromoPe</span></div>
       <div class="header-end">
         <p id="status" class="muted small">Loading the ledger…</p>
-        <form id="runform">
-          <label class="seed">Seed
-            <input id="seed" type="number" min="0" max="1000000" value="7" required />
-          </label>
-        </form>
-        <button class="go" id="run" type="submit" form="runform">Run</button>
+        <button class="btn" id="open-settings" type="button">Settings</button>
+        <button class="btn primary" id="run" type="button">Run</button>
       </div>
     </header>
+    <div class="strip" id="strip"><span class="muted">Loading the score…</span></div>
     <div class="frame">
       <div class="dock">
         <nav class="rail" id="cases" aria-label="Cases"></nav>
         <div class="work">
           <div class="stats" id="counts"></div>
-          <section class="ask" id="ask">
-            <div class="modes">
-              <button type="button" id="mode-ask" aria-pressed="true">Ask PromoPe</button>
-              <button type="button" id="mode-inspect" aria-pressed="false">Inspect PromoPe</button>
-            </div>
-            <form id="askform">
-              <input id="question" placeholder="Top stores where compliance is not met" />
-              <button class="go" type="submit">Ask</button>
-            </form>
-            <div id="answer" class="muted small">Business questions go to Ask PromoPe. How the solution is built goes to Inspect PromoPe.</div>
-          </section>
           <section class="sheet">
             <div class="listhead">
-              <input id="q" placeholder="Search a line, a deal, or the note" />
+              <input id="q" placeholder="Search a line, deal, retailer, shop, or the note" />
             </div>
             <div class="rows">
-              <table>
-                <thead><tr><th>Line</th><th>What happened</th><th>Taken</th></tr></thead>
-                <tbody id="rows"><tr><td colspan="3" class="muted">Loading lines…</td></tr></tbody>
+              <table class="list">
+                <thead><tr><th>Line</th><th>What happened</th><th class="num">Taken</th><th class="num">Dispute</th></tr></thead>
+                <tbody id="rows"><tr><td colspan="4" class="muted">Loading lines…</td></tr></tbody>
               </table>
+              <div class="runbox" id="runbox">
+                <h3 id="runtitle">Running…</h3>
+                <div class="steps" id="steps"></div>
+                <pre id="runlog"></pre>
+              </div>
             </div>
             <div class="pager">
               <button id="prev" type="button">Previous</button>
@@ -223,128 +219,177 @@
               <button id="next" type="button">Next</button>
             </div>
           </section>
+          <section class="ask" id="ask">
+            <div class="modes">
+              <button type="button" id="mode-ask" aria-pressed="true">Ask PromoPe</button>
+              <button type="button" id="mode-inspect" aria-pressed="false">Inspect PromoPe</button>
+            </div>
+            <form id="askform">
+              <input id="question" placeholder="Top stores where compliance is not met" />
+              <button class="btn primary" type="submit">Ask</button>
+            </form>
+            <div id="answer" class="muted small">Business questions go to Ask PromoPe. How the solution is built goes to Inspect PromoPe.</div>
+          </section>
         </div>
       </div>
-      <aside class="detail" id="detail">
-        <div class="detail__body"><p class="muted">Loading a deduction…</p></div>
-      </aside>
+      <aside class="detail" id="detail"><div class="detail__body"><p class="muted">Loading a deduction…</p></div></aside>
     </div>
   </div>
+
+  <dialog id="settings">
+    <form id="cfgform" method="dialog">
+      <div class="dlg-head"><h2 style="font-size:16px">Run settings</h2><button class="btn" value="cancel" type="submit">Close</button></div>
+      <div class="dlg-body">
+        <fieldset>
+          <legend>Data</legend>
+          <div class="field"><label>Where from</label>
+            <div class="radio">
+              <label><input type="radio" name="source" value="generate" checked /> New dataset from a seed</label>
+              <label><input type="radio" name="source" value="folder" /> Existing folder</label>
+            </div>
+          </div>
+          <div class="field" id="row-seed"><label for="seed">Seed</label><input id="seed" name="seed" type="number" min="0" max="1000000" />
+            <p class="hint" id="seed-hint">Writes a fresh dataset with an answer key, then runs on it.</p></div>
+          <div class="field" id="row-folder"><label for="folder">Folder</label><input id="folder" name="folder" type="text" placeholder="data/out or /path/to/other-team/data" />
+            <p class="hint">Any folder in the shared schema, for example the other team's data. Scored only if it has _key/.</p></div>
+        </fieldset>
+        <fieldset>
+          <legend>Matching a bill to a deal</legend>
+          <div class="field"><label for="match_method">Method</label>
+            <select id="match_method" name="match_method">
+              <option value="normalized">normalized: codes with any separator (chosen)</option>
+              <option value="literal">literal: only exact PC-1234 / A001 tokens</option>
+              <option value="fuzzy">fuzzy: word overlap with the deal text</option>
+            </select></div>
+          <div class="field"><label for="guard_references">Injection guard</label>
+            <label style="color:var(--ink)"><input id="guard_references" name="guard_references" type="checkbox" /> Drop note sentences that try to steer the match</label></div>
+        </fieldset>
+        <fieldset>
+          <legend>Filing</legend>
+          <div class="field"><label for="auto_file_limit_inr">Auto-file limit (₹)</label><input id="auto_file_limit_inr" name="auto_file_limit_inr" type="number" min="0" step="1000" placeholder="from meta.json" />
+            <p class="hint" id="limit-hint">Leave empty to use the statement's limit from meta.json. Larger disputes go to a person.</p></div>
+        </fieldset>
+        <fieldset>
+          <legend>Proof check</legend>
+          <div class="field"><label for="method">Method</label>
+            <select id="method" name="method"><option value="agent">agent: rules decide, agent rechecks a few</option><option value="rules">rules only</option></select></div>
+          <div class="field"><label for="agent_case_cap">Agent case cap</label><input id="agent_case_cap" name="agent_case_cap" type="number" min="0" max="100" /></div>
+          <div class="field"><label for="agent_step_cap">Agent step cap</label><input id="agent_step_cap" name="agent_step_cap" type="number" min="1" max="100" /></div>
+          <div class="field"><label for="use_model">Model</label>
+            <label style="color:var(--ink)"><input id="use_model" name="use_model" type="checkbox" /> <span id="model-label">Use the model from .env</span></label>
+            <p class="hint">Off means no model calls and no cost. The rule finding is always kept.</p></div>
+        </fieldset>
+        <p class="err" id="cfgerr"></p>
+      </div>
+      <div class="dlg-foot">
+        <button class="btn" type="button" id="reset">Reset to defaults</button>
+        <button class="btn primary" type="button" id="cfgrun">Save and run</button>
+      </div>
+    </form>
+  </dialog>
+
   <script>
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const money = (n) => "₹" + new Intl.NumberFormat("en-IN").format(n || 0);
+    const pct = (v) => (v * 100).toFixed(1) + "%";
     const where = { auto_filed: "Filed", analyst: "Needs a person", none: "Left alone" };
     const happened = {
-      wrong_stores: "Wrong shop",
-      duplicate: "Charged twice",
-      outside_dates: "Outside the dates",
-      below_compliance: "Offer not kept",
-      over_fee: "Took too much",
-      insufficient_evidence: "Too few visits",
-      no_agreement: "No such deal",
-      valid: "Earned",
+      wrong_stores: "Wrong shop", duplicate: "Charged twice", outside_dates: "Outside the dates",
+      below_compliance: "Offer not kept", over_fee: "Took too much", insufficient_evidence: "Too few visits",
+      no_agreement: "No such deal", valid: "Earned",
     };
     const sourceName = { agreements: "Agreement", visits: "Visit", deductions: "Earlier line" };
-    const short = {
-      wrong_stores_filed: "Wrong shop",
-      wrong_stores_analyst: "Wrong shop, too large",
-      duplicate: "Charged twice",
-      outside_dates: "Outside the dates",
-      insufficient: "Too few visits",
-      compliance: "Offer not kept",
-      two_extra: "Two deals, extra",
-      two_earned: "Two deals, earned",
-      over_fee_analyst: "Extra, too large",
-      no_agreement: "No such deal",
-      valid: "Earned",
-    };
-    const pageSize = 12;
-    let selected = null;
-    let activeCase = "";
-    let activeRoute = "";
-    let requestId = 0;
-    let searchTimer = null;
-    let watching = false;
-    let previous = null;
-    let pageRows = [];
-    let page = 0;
+    const STEP_IDS = ["sources", "agreements", "links", "kpis", "matched", "proof", "filed", "outcomes"];
+    const STEP_NAMES = ["Load", "Read deals", "Graph", "KPIs", "Match", "Check proof", "File", "Track"];
+    const pageSize = 14;
+    let selected = null, activeCase = "", activeRoute = "", requestId = 0, searchTimer = null;
+    let watching = false, pageRows = [], page = 0, config = null, defaults = null, provider = "";
 
-    function label(row) { return happened[row.reason] || happened[row.finding] || row.reason || row.finding; }
-    function tag(route) { return `<span class="chip ${route}">${where[route] || route}</span>`; }
+    const label = (row) => happened[row.reason] || happened[row.finding] || row.reason || row.finding;
+    const tag = (route) => `<span class="chip ${esc(route)}">${esc(where[route] || route)}</span>`;
+    const yn = (v) => v === true ? '<span class="yes">yes</span>' : v === false ? '<span class="no">no</span>' : "—";
+
+    function paintStrip(data) {
+      const s = data.score, run = data.run, c = data.config || {};
+      const bits = [];
+      if (s) {
+        bits.push(`<span class="pill ${s.passed ? "ok" : "bad"}"><b>${s.passed ? "PASS" : "FAIL"}</b></span>`);
+        bits.push(`<span class="pill ${s.match_accuracy >= 0.9 ? "" : "bad"}">Match <b>${pct(s.match_accuracy)}</b> ${s.match_hits}/${s.with_agreement}</span>`);
+        bits.push(`<span class="pill ${s.finding_accuracy >= 0.85 ? "" : "bad"}">Finding <b>${pct(s.finding_accuracy)}</b> ${s.finding_hits}/${s.planted}</span>`);
+        bits.push(`<span class="pill ${s.auto_rate >= 0.6 ? "" : "bad"}">Auto-filed <b>${pct(s.auto_rate)}</b> ${s.auto_hits}/${s.planted}</span>`);
+        bits.push(`<span class="pill ${s.valid_filed ? "bad" : ""}">Fair bills filed <b>${s.valid_filed}</b></span>`);
+        bits.push(`<span class="pill ${s.evidence_gaps ? "bad" : ""}">Filed without evidence <b>${s.evidence_gaps}</b></span>`);
+        bits.push(`<button class="pill ${data.missed ? "bad" : "ok"}" id="missed-pill" type="button">Got wrong <b>${data.missed}</b></button>`);
+      } else {
+        bits.push(`<span class="pill gold">Not scored: ${esc(data.score_error || "this folder has no answer key")}</span>`);
+      }
+      if (run) bits.push(`<span class="pill">${run.steps.filter((x) => x.status === "ok").length}/${run.steps.length} steps · ${run.model_calls} model calls · $${run.cost_usd.toFixed(4)}</span>`);
+      const cfg = `${esc(data.data_dir)}${data.seed != null ? " · seed " + esc(data.seed) : ""} · ${esc(c.match_method)} · guard ${c.guard_references ? "on" : "off"} · limit ${money(data.limit)} · ${esc(c.method)}${c.use_model ? " + model" : ""}`;
+      bits.push(`<span class="cfg">${cfg}</span>`);
+      document.getElementById("strip").innerHTML = bits.join("");
+      const pill = document.getElementById("missed-pill");
+      if (pill) pill.onclick = () => pickCase("missed");
+    }
+
+    function pickCase(key) {
+      activeCase = key; activeRoute = ""; page = 0; selected = null;
+      loadOverview(); loadRows();
+    }
 
     async function loadOverview() {
-      const data = await (await fetch("/api/overview", { cache: "no-store" })).json();
-      const seedBox = document.getElementById("seed");
-      if (document.activeElement !== seedBox && data.seed != null) seedBox.value = data.seed;
-      const moved = previous && data.sample && previous.seed !== data.seed;
-      if (data.sample) {
-        document.getElementById("status").textContent = moved
-          ? `${previous.sample.deduction_id} was ${money(previous.sample.amount)} on seed ${previous.seed}. It is ${money(data.sample.amount)} on seed ${data.seed}.`
-          : `Seed ${data.seed}. ${data.sample.deduction_id} took ${money(data.sample.amount)}.`;
-        previous = { seed: data.seed, filed_inr: data.filed_inr, sample: data.sample };
-      }
+      const res = await fetch("/api/overview", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      paintStrip(data);
       if (!data.scored) {
-        document.getElementById("status").textContent = "Type a seed and press Run.";
+        document.getElementById("status").textContent = "No results yet. Open Settings and press Run.";
         document.getElementById("counts").innerHTML = "";
         document.getElementById("cases").innerHTML = "";
         return;
       }
+      document.getElementById("status").textContent =
+        `${data.deductions} lines · ${data.agreements} deal files · ${data.visits} visits · ${data.sales} sales rows`;
       const cards = [
-        ["auto_filed", data.filed, "Filed", money(data.filed_inr)],
-        ["analyst", data.analyst, "Needs a person", "Review these"],
-        ["none", data.valid, "Earned", "Left alone"],
+        ["auto_filed", data.filed, "Filed automatically", money(data.filed_inr) + " disputed"],
+        ["analyst", data.analyst, "Needs a person", money(data.analyst_inr) + " taken"],
+        ["none", data.valid, "Earned, left alone", money(data.valid_inr) + " taken"],
       ];
       document.getElementById("counts").innerHTML = cards.map(([route, count, title, sub]) =>
         `<button type="button" data-route="${route}" aria-pressed="${activeRoute === route}"><b class="stat__value">${count}</b><span class="muted small">${title}</span><div class="small">${sub}</div></button>`
       ).join("");
-      document.querySelectorAll("#counts button").forEach((button) => {
-        button.onclick = () => {
-          activeRoute = button.dataset.route === activeRoute ? "" : button.dataset.route;
-          activeCase = "";
-          page = 0;
-          selected = null;
-          loadOverview();
-          loadRows();
-        };
+      document.querySelectorAll("#counts button").forEach((b) => b.onclick = () => {
+        activeRoute = b.dataset.route === activeRoute ? "" : b.dataset.route;
+        activeCase = ""; page = 0; selected = null; loadOverview(); loadRows();
       });
-      const items = [{ key: "", title: "All lines", deduction_id: String(data.deductions) }].concat(
-        data.cases.map((item) => ({ ...item, title: short[item.key] || item.title }))
-      );
-      document.getElementById("cases").innerHTML =
-        `<div class="rail__group">Cases</div>` +
-        items.map((item) =>
-          `<button type="button" data-key="${item.key}" aria-current="${item.key === activeCase ? "page" : "false"}" ${item.key && !item.deduction_id ? "disabled" : ""}>
-            <span>${item.title}</span><small>${item.deduction_id || ""}</small>
-          </button>`
-        ).join("");
-      document.querySelectorAll("#cases button").forEach((button) => {
-        button.onclick = () => {
-          activeCase = button.dataset.key;
-          activeRoute = "";
-          page = 0;
-          selected = null;
-          loadOverview();
-          loadRows();
-        };
-      });
+      let group = null, html = "";
+      for (const item of data.cases) {
+        if (item.group !== group) { group = item.group; if (group) html += `<div class="rail__group">${esc(group)}</div>`; }
+        const off = item.key && !item.count;
+        html += `<button type="button" data-key="${esc(item.key)}" class="${item.key === "missed" ? "missed" : ""}" ${item.key === activeCase ? 'aria-current="page"' : ""} ${off ? "disabled" : ""} title="${off ? "None in this run" : "e.g. " + esc(item.example || "")}">
+          <span>${esc(item.title)}</span><small>${item.count}</small></button>`;
+      }
+      document.getElementById("cases").innerHTML = html;
+      document.querySelectorAll("#cases button").forEach((b) => b.onclick = () => pickCase(b.dataset.key));
     }
 
     function paintPage() {
       const start = page * pageSize;
       const visible = pageRows.slice(start, start + pageSize);
       document.getElementById("rows").innerHTML = visible.map((row) => `
-        <tr data-id="${row.deduction_id}" aria-current="${row.deduction_id === selected}">
-          <td><b>${row.deduction_id}</b> <span class="muted small">${(row.agreement_ids || []).join(", ") || "—"}</span></td>
-          <td>${label(row)} ${tag(row.route)}</td>
-          <td>${money(row.amount)}</td>
-        </tr>`).join("") || `<tr><td colspan="3" class="muted">Nothing matches. Clear the search or pick All lines.</td></tr>`;
-      document.querySelectorAll("#rows tr[data-id]").forEach((tr) => { tr.onclick = () => show(tr.dataset.id); });
+        <tr data-id="${esc(row.deduction_id)}" aria-current="${row.deduction_id === selected}">
+          <td><b>${esc(row.deduction_id)}</b> <span class="muted small">${esc(row.retailer_id)} · ${esc((row.agreement_ids || []).join(", ") || "no deal")}</span></td>
+          <td>${esc(label(row))} ${tag(row.route)} ${row.missed ? '<span class="chip miss">wrong</span>' : ""}</td>
+          <td class="num">${money(row.amount)}</td>
+          <td class="num">${row.disputable_amount ? money(row.disputable_amount) : "—"}</td>
+        </tr>`).join("") || `<tr><td colspan="4" class="muted">Nothing matches. Clear the search or pick All lines.</td></tr>`;
+      document.querySelectorAll("#rows tr[data-id]").forEach((tr) => tr.onclick = () => show(tr.dataset.id));
       const last = Math.min(start + pageSize, pageRows.length);
       document.getElementById("page").textContent = pageRows.length ? `${start + 1}–${last} of ${pageRows.length}` : "Nothing matches";
       document.getElementById("prev").disabled = page === 0;
       document.getElementById("next").disabled = !pageRows.length || last >= pageRows.length;
       if (!pageRows.length) {
         selected = null;
-        document.getElementById("detail").innerHTML = `<div class="detail__body"><p class="muted">Nothing matches. Clear the search or pick All lines.</p></div>`;
+        document.getElementById("detail").innerHTML = `<div class="detail__body"><p class="muted">${activeCase === "missed" ? "Nothing got wrong in this run." : "Nothing matches. Clear the search or pick All lines."}</p></div>`;
       } else if (!visible.some((row) => row.deduction_id === selected)) {
         show(visible[0].deduction_id);
       }
@@ -357,49 +402,75 @@
       if (q) params.set("q", q);
       if (activeCase) params.set("case", activeCase);
       if (activeRoute) params.set("route", activeRoute);
-      const rows = await (await fetch("/api/deductions?" + params, { cache: "no-store" })).json();
-      if (id !== requestId) return;
-      pageRows = rows;
+      const res = await fetch("/api/deductions?" + params, { cache: "no-store" });
+      if (!res.ok || id !== requestId) return;
+      pageRows = await res.json();
       if (page >= Math.max(1, Math.ceil(pageRows.length / pageSize))) page = 0;
       paintPage();
+    }
+
+    function missBox(miss) {
+      if (!miss) return "";
+      const e = miss.expected || {}, g = miss.got || {};
+      return `<div class="missbox"><b>Got wrong: ${esc(miss.what.join(", "))}</b>
+        <table class="mini"><tr><th></th><th>Answer key</th><th>This run</th></tr>
+        <tr><td>Deal</td><td>${esc((e.agreement_ids || []).join(", ") || "none")}</td><td>${esc((g.agreement_ids || []).join(", ") || "none")}</td></tr>
+        <tr><td>Finding</td><td>${esc(e.finding)} ${esc(e.reason)}</td><td>${esc(g.finding)} ${esc(g.reason)}</td></tr>
+        <tr><td>Dispute</td><td>${money(e.disputable_amount)}</td><td>${money(g.disputable_amount)}</td></tr></table></div>`;
     }
 
     async function show(id) {
       selected = id;
       document.querySelectorAll("#rows tr").forEach((tr) => tr.setAttribute("aria-current", tr.dataset.id === id ? "true" : "false"));
-      const row = await (await fetch("/api/deductions/" + id, { cache: "no-store" })).json();
-      if (selected !== id) return;
+      const res = await fetch("/api/deductions/" + encodeURIComponent(id), { cache: "no-store" });
+      if (!res.ok || selected !== id) return;
+      const row = await res.json();
+      const marks = { pass: "✓", fail: "✗", partial: "!", skip: "–" };
+      const checks = (row.checks || []).map((c, i) =>
+        `<li class="${c.status}"><span class="mark ${c.status}">${marks[c.status]}</span><div><b>${i + 1}. ${esc(c.title)}</b><br />${esc(c.detail)}</div></li>`).join("");
+      const routeClass = row.route === "auto_filed" ? "auto_filed" : row.route === "analyst" ? "analyst" : "none";
+      const terms = (row.terms || []).map((t) => {
+        const ch = (k) => t.changed && t.changed[k] ? ` <span class="changed">(changed by ${esc(t.changed[k])})</span>` : "";
+        return `<div class="term"><h4>${esc(t.agreement_id)} · ${esc(t.promo_code)} <span class="muted small">${esc(t.files.join(", "))}</span></h4>
+          <dl><dt>Retailer</dt><dd>${esc(t.retailer_id)}</dd>
+          <dt>Mechanic</dt><dd>${esc(t.mechanic)}${t.shelf_share ? " · " + esc(t.shelf_share) + "% shelf" + ch("shelf_share_pct") : ""}</dd>
+          <dt>Dates</dt><dd>${esc(t.dates)}${ch("end_date") || ch("start_date")}</dd>
+          <dt>Fee</dt><dd>${money(t.fee)} a month${ch("monthly_fee_inr")}</dd>
+          <dt>Threshold</dt><dd>${esc(t.threshold_pct)}% of visited shops${ch("compliance_threshold_pct")}</dd>
+          <dt>Shops</dt><dd>${esc(t.stores.length)}: ${esc(t.stores.slice(0, 12).join(", "))}${t.stores.length > 12 ? "…" : ""}${ch("stores")}</dd></dl></div>`;
+      }).join("") || `<p class="muted small">No deal matched.</p>`;
       const evidence = (row.evidence || []).map((item) =>
-        `<div class="quote"><b>${sourceName[item.source] || item.source} ${item.id}</b>${item.quote || ""}</div>`
+        `<div class="quote"><b>${esc(sourceName[item.source] || item.source)} ${esc(item.id)}</b>${esc(item.quote || "")}</div>`
       ).join("") || `<p class="muted small">No evidence cited. A person has to look.</p>`;
+      const visits = (row.visits || []).map((v) =>
+        `<tr><td>${esc(v.visit_id)}</td><td>${v.cited ? "<b>" + esc(v.store_id) + "</b>" : esc(v.store_id)}</td><td>${esc(v.date)}</td><td>${yn(v.display)}</td><td>${v.shelf ?? "—"}</td><td>${yn(v.price)}</td><td>${esc(v.notes)}</td></tr>`).join("");
       document.getElementById("detail").innerHTML = `
-        <div class="phead">
-          <div class="phead__tile">D</div>
-          <div>
-            <h2>${row.deduction_id}</h2>
-            <p class="small">${tag(row.route)} ${label(row)}</p>
-          </div>
-        </div>
+        <div class="phead"><div class="phead__tile">D</div>
+          <div><h2>${esc(row.deduction_id)}</h2><p class="small">${tag(row.route)} ${esc(label(row))} · ${esc(row.retailer_id)}</p></div></div>
         <div class="detail__body">
-          <p class="story">${row.story}</p>
+          ${missBox(row.miss)}
+          <p class="story">${esc(row.story)}</p>
+          <div class="routebox ${routeClass}">${esc(row.route_text || "")}</div>
           <dl>
-            <dt>Taken</dt><dd>${money(row.amount)} on ${row.date}</dd>
+            <dt>Taken</dt><dd>${money(row.amount)} on ${esc(row.date)} · invoice ${esc(row.invoice_id)}</dd>
             <dt>Dispute</dt><dd>${money(row.disputable_amount)}</dd>
-            <dt>Period</dt><dd>${row.period_start} to ${row.period_end}</dd>
-            <dt>Shops</dt><dd>${row.stores_cited || "—"}</dd>
-            <dt>Weekly sales</dt><dd>${row.sales_units || 0} units in those shops. ${row.sales_note || ""}</dd>
-            <dt>Invoice</dt><dd>${row.invoice_id}</dd>
+            <dt>Period</dt><dd>${esc(row.period_start)} to ${esc(row.period_end)}</dd>
+            <dt>Shops cited</dt><dd>${esc(row.stores_cited || "—")}${(row.unknown_shops || []).length ? ` <span class="no">(${esc(row.unknown_shops.join(", "))} not in stores.csv)</span>` : ""}</dd>
+            <dt>Sales</dt><dd>${new Intl.NumberFormat("en-IN").format(row.sales_units || 0)} units in those shops that period. Recorded only; sales never decide a finding.</dd>
           </dl>
-          <p class="note">${row.reference_text}</p>
-          <h3 class="small muted">Evidence</h3>
+          <h3 class="section">Retailer's note</h3>
+          <div class="note">${esc(row.reference_text)}</div>
+          ${row.cleaned_note !== null && row.cleaned_note !== undefined ? `<p class="small" style="margin-top:6px"><span class="changed">Guard removed a sentence.</span> Read as: ${esc(row.cleaned_note)}</p>` : ""}
+          <h3 class="section">Rule checks, in order</h3>
+          ${row.trace_error ? `<p class="err">${esc(row.trace_error)}</p>` : `<ol class="checks">${checks}</ol>`}
+          <h3 class="section">Deal terms after amendments</h3>
+          ${terms}
+          <h3 class="section">Evidence on the dispute</h3>
           ${evidence}
-        </div>
-        <details>
-          <summary>Run log</summary>
-          <pre id="log"></pre>
-        </details>`;
-      const log = document.getElementById("log");
-      if (log && window.__runLog) log.textContent = window.__runLog;
+          <details class="fold"><summary>Visits that month (${row.visit_total || 0}${row.visit_total > 60 ? ", first 60" : ""})</summary>
+            ${visits ? `<table class="mini"><tr><th>Visit</th><th>Shop</th><th>Date</th><th>Display</th><th>Shelf %</th><th>Price</th><th>Rep note</th></tr>${visits}</table>` : '<p class="muted small">No visits in these shops that month.</p>'}
+          </details>
+        </div>`;
     }
 
     document.getElementById("q").addEventListener("input", () => {
@@ -407,64 +478,113 @@
       searchTimer = setTimeout(() => { page = 0; selected = null; loadRows(); }, 150);
     });
     document.getElementById("prev").onclick = () => { if (page > 0) { page -= 1; paintPage(); } };
-    document.getElementById("next").onclick = () => {
-      if ((page + 1) * pageSize < pageRows.length) { page += 1; paintPage(); }
-    };
+    document.getElementById("next").onclick = () => { if ((page + 1) * pageSize < pageRows.length) { page += 1; paintPage(); } };
 
-    function paintJob(job) {
-      const labels = { generating: "Writing a new dataset…", running: "Deciding all 600 lines…", error: job.error || "The run failed." };
-      if (labels[job.state]) document.getElementById("status").textContent = labels[job.state];
-      window.__runLog = (job.log || []).join("\n");
-      const log = document.getElementById("log");
-      if (log) log.textContent = window.__runLog;
-      const running = job.state === "generating" || job.state === "running";
-      document.getElementById("run").disabled = running;
-      document.getElementById("run").textContent = running ? "Running" : "Run";
+    // ---- settings ----
+    const dlg = document.getElementById("settings");
+    function fillForm(c) {
+      document.querySelectorAll('input[name="source"]').forEach((r) => r.checked = r.value === c.source);
+      document.getElementById("seed").value = c.seed;
+      document.getElementById("folder").value = c.folder || "";
+      document.getElementById("match_method").value = c.match_method;
+      document.getElementById("guard_references").checked = !!c.guard_references;
+      document.getElementById("auto_file_limit_inr").value = c.auto_file_limit_inr ?? "";
+      document.getElementById("method").value = c.method;
+      document.getElementById("agent_case_cap").value = c.agent_case_cap;
+      document.getElementById("agent_step_cap").value = c.agent_step_cap;
+      const um = document.getElementById("use_model");
+      um.checked = !!c.use_model && !!provider;
+      um.disabled = !provider;
+      document.getElementById("model-label").textContent = provider
+        ? `Use the model from .env (${provider})` : "No model in .env (start the desk with make ui)";
+      syncSource();
+    }
+    function readForm() {
+      return {
+        source: document.querySelector('input[name="source"]:checked').value,
+        seed: Number(document.getElementById("seed").value),
+        folder: document.getElementById("folder").value.trim(),
+        match_method: document.getElementById("match_method").value,
+        guard_references: document.getElementById("guard_references").checked,
+        auto_file_limit_inr: document.getElementById("auto_file_limit_inr").value === "" ? null : Number(document.getElementById("auto_file_limit_inr").value),
+        method: document.getElementById("method").value,
+        agent_case_cap: Number(document.getElementById("agent_case_cap").value),
+        agent_step_cap: Number(document.getElementById("agent_step_cap").value),
+        use_model: document.getElementById("use_model").checked,
+      };
+    }
+    function syncSource() {
+      const gen = document.querySelector('input[name="source"]:checked').value === "generate";
+      document.getElementById("row-seed").style.display = gen ? "" : "none";
+      document.getElementById("row-folder").style.display = gen ? "none" : "";
+      const agent = document.getElementById("method").value === "agent";
+      ["agent_case_cap", "agent_step_cap"].forEach((id) => document.getElementById(id).disabled = !agent);
+    }
+    document.querySelectorAll('input[name="source"]').forEach((r) => r.onchange = syncSource);
+    document.getElementById("method").onchange = syncSource;
+    document.getElementById("open-settings").onclick = () => { document.getElementById("cfgerr").textContent = ""; fillForm(config); dlg.showModal(); };
+    document.getElementById("reset").onclick = () => fillForm(defaults);
+    document.getElementById("cfgrun").onclick = async () => {
+      const ok = await startRun(readForm());
+      if (ok) dlg.close();
+    };
+    document.getElementById("run").onclick = () => startRun(config);
+
+    async function loadConfig() {
+      const data = await (await fetch("/api/config", { cache: "no-store" })).json();
+      defaults = data.defaults; provider = data.model_provider; config = { ...data.current };
+      document.getElementById("seed-hint").textContent = `Writes a fresh dataset with an answer key into ${data.demo_data}, then runs on it.`;
     }
 
+    // ---- runs ----
+    function paintSteps(log, failed) {
+      const text = log.join("\n");
+      let reached = -1;
+      STEP_IDS.forEach((id, i) => { if (new RegExp(`\\b${id}\\b`).test(text)) reached = i; });
+      document.getElementById("steps").innerHTML = STEP_NAMES.map((name, i) => {
+        const cls = i <= reached ? "done" : i === reached + 1 ? (failed ? "failed" : "now") : "";
+        return `<div class="${cls}">${i + 1}. ${name}</div>`;
+      }).join("");
+    }
+    function paintJob(job) {
+      const running = job.state === "generating" || job.state === "running";
+      const box = document.getElementById("runbox");
+      box.classList.toggle("on", running || job.state === "error");
+      document.getElementById("runtitle").textContent = job.state === "generating" ? "Writing a new dataset…"
+        : job.state === "running" ? "Deciding every line…" : job.state === "error" ? "The run failed: " + (job.error || "") : "";
+      document.getElementById("runlog").textContent = (job.log || []).join("\n");
+      paintSteps(job.log || [], job.state === "error");
+      if (running) document.getElementById("status").textContent = job.state === "generating" ? "Writing a new dataset…" : "Running the 8 blocks…";
+      if (job.state === "error") document.getElementById("status").textContent = job.error || "The run failed.";
+      document.getElementById("run").disabled = running;
+      document.getElementById("cfgrun").disabled = running;
+      document.getElementById("run").textContent = running ? "Running" : "Run";
+    }
+    async function startRun(cfg) {
+      document.getElementById("cfgerr").textContent = "";
+      const res = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cfg) });
+      const job = await res.json();
+      if (!res.ok) {
+        document.getElementById("cfgerr").textContent = job.error || "Could not start.";
+        document.getElementById("status").textContent = job.error || "Could not start.";
+        return false;
+      }
+      config = { ...cfg };
+      watching = true; paintJob(job); poll();
+      return true;
+    }
     async function poll() {
       const job = await (await fetch("/api/job", { cache: "no-store" })).json();
       paintJob(job);
-      if (job.state === "generating" || job.state === "running") {
-        watching = true;
-        setTimeout(poll, 800);
-        return;
-      }
-      if (job.state === "error") { watching = false; return; }
+      if (job.state === "generating" || job.state === "running") { watching = true; setTimeout(poll, 600); return; }
       if (job.state === "done" && watching) {
-        watching = false;
-        selected = null;
-        activeCase = "";
-        activeRoute = "";
-        page = 0;
-        await loadOverview();
-        await loadRows();
+        watching = false; selected = null; activeCase = ""; activeRoute = ""; page = 0;
+        await loadConfig(); await loadOverview(); await loadRows();
       }
+      if (job.state === "error") watching = false;
     }
 
-    document.getElementById("runform").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const seed = document.getElementById("seed").value;
-      document.getElementById("run").disabled = true;
-      document.getElementById("run").textContent = "Running";
-      document.getElementById("status").textContent = "Starting seed " + seed + "…";
-      const response = await fetch("/api/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ seed: Number(seed) }),
-      });
-      const job = await response.json();
-      if (!response.ok) {
-        document.getElementById("status").textContent = job.error || "Could not start.";
-        document.getElementById("run").disabled = false;
-        document.getElementById("run").textContent = "Run";
-        return;
-      }
-      watching = true;
-      paintJob(job);
-      poll();
-    });
-
+    // ---- ask ----
     let askMode = "ask";
     document.getElementById("mode-ask").onclick = () => setMode("ask");
     document.getElementById("mode-inspect").onclick = () => setMode("inspect");
@@ -472,37 +592,25 @@
       askMode = mode;
       document.getElementById("mode-ask").setAttribute("aria-pressed", mode === "ask");
       document.getElementById("mode-inspect").setAttribute("aria-pressed", mode === "inspect");
-      document.getElementById("question").placeholder = mode === "ask"
-        ? "Top stores where compliance is not met"
-        : "How is data quality looking";
+      document.getElementById("question").placeholder = mode === "ask" ? "Top stores where compliance is not met" : "How is data quality looking";
     }
     document.getElementById("askform").addEventListener("submit", async (event) => {
       event.preventDefault();
       const question = document.getElementById("question").value.trim();
       const box = document.getElementById("answer");
       box.textContent = "Looking…";
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: askMode, question }),
-      });
-      const data = await response.json();
+      const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: askMode, question }) });
+      const data = await res.json();
       const rows = (data.rows || []).slice(0, 8);
-      const table = rows.length
-        ? `<table class="mini">${rows.map((row) => `<tr>${Object.values(row).map((value) => `<td>${value}</td>`).join("")}</tr>`).join("")}</table>`
-        : "";
-      const max = Math.max(1, ...rows.map((row) => Number(row.units || row.visits || row.out_of_stock_visits || row.partial_inr || 0)));
-      const bars = rows.some((row) => row.units !== undefined || row.visits !== undefined || row.out_of_stock_visits !== undefined)
-        ? rows.map((row) => {
-            const value = Number(row.units || row.visits || row.out_of_stock_visits || 0);
-            const name = row.store_id || row.retailer_id || "";
-            return `<div class="barline"><span>${name}</span><span class="bar" style="width:${Math.max(4, value / max * 100)}%"></span></div>`;
-          }).join("")
-        : "";
-      box.innerHTML = `<strong>${data.title || ""}</strong><p>${data.text || ""}</p>${bars}${table}<p class="muted small">${data.tool || ""} · ${data.latency_ms} ms · model calls ${data.model_calls}${data.cached ? " · cached" : ""}</p>`;
+      const table = rows.length ? `<table class="mini">${rows.map((r) => `<tr>${Object.values(r).map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</table>` : "";
+      const val = (r) => Number(r.units || r.visits || r.out_of_stock_visits || 0);
+      const max = Math.max(1, ...rows.map(val));
+      const bars = rows.some((r) => r.units !== undefined || r.visits !== undefined || r.out_of_stock_visits !== undefined)
+        ? rows.map((r) => `<div class="barline"><span>${esc(r.store_id || r.retailer_id || "")}</span><span class="bar" style="width:${Math.max(4, val(r) / max * 100)}%"></span></div>`).join("") : "";
+      box.innerHTML = `<strong>${esc(data.title || "")}</strong><p>${esc(data.text || "")}</p>${bars}${table}<p class="muted small">${esc(data.tool || "")} · ${esc(data.latency_ms)} ms · model calls ${esc(data.model_calls)}${data.cached ? " · cached" : ""}</p>`;
     });
 
-    loadOverview().then(loadRows);
+    loadConfig().then(loadOverview).then(loadRows).then(poll);
   </script>
 </body>
 </html>

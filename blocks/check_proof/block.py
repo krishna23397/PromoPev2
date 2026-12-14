@@ -49,6 +49,7 @@ class CheckProofSettings(BaseModel):
     method: Literal["agent", "rules"] = "agent"
     agent_case_cap: int = Field(default=12, ge=0)
     agent_step_cap: int = Field(default=6, ge=1)
+    auto_file_limit_inr: int | None = Field(default=None, ge=0)
 
 
 class _Recheck(BaseModel):
@@ -61,7 +62,9 @@ class _Lookup(BaseModel):
     deduction_id: str
 
 
-def _limit(ctx: BlockContext) -> int:
+def _limit(ctx: BlockContext, settings: CheckProofSettings) -> int:
+    if settings.auto_file_limit_inr is not None:
+        return settings.auto_file_limit_inr
     params = ctx.store.meta.get("params")
     if not isinstance(params, dict) or "auto_file_limit_inr" not in params:
         raise RuntimeError("meta.json params.auto_file_limit_inr is missing")
@@ -78,7 +81,7 @@ class CheckProof(Block[CheckProofInput, CheckProofOutput]):
         self, inputs: CheckProofInput, ctx: BlockContext
     ) -> BlockResult[CheckProofOutput]:
         settings = CheckProofSettings.model_validate(ctx.settings)
-        limit = _limit(ctx)
+        limit = _limit(ctx, settings)
         stores = ctx.store.query("SELECT store_id, cluster FROM raw.stores")
         agreements = agreements_from_documents(
             ctx.store.documents("agreements"), stores

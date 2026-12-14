@@ -38,6 +38,9 @@ settings:
   agent_step_cap:
     default: 6
     description: Tool steps allowed on one line.
+  auto_file_limit_inr:
+    default: null
+    description: Largest dispute filed without a person. Empty uses meta.json params.auto_file_limit_inr.
 use_case_types:
   - process_automation
   - decision_intelligence
