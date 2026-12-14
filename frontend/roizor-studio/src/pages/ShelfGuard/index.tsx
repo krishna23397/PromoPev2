@@ -18,9 +18,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Icon } from "@/components/studio/Icon";
-import { IconRail, railRoutes, type RailId } from "@/components/studio/IconRail";
 import { Logo } from "@/components/studio/Logo";
 import { SectionPanel, SECTIONS, type Counts } from "@/components/shelfguard/Nav";
+import { KpisView } from "@/components/shelfguard/Kpis";
+import { ConfigureView } from "@/components/shelfguard/Configure";
 import { OverviewView } from "@/components/shelfguard/Overview";
 import { DeductionsView } from "@/components/shelfguard/Deductions";
 import { AgreementsView } from "@/components/shelfguard/Agreements";
@@ -30,24 +31,21 @@ import { MetricsView, ResearchView, RunView } from "@/components/shelfguard/Prov
 import { ChatView } from "@/components/shelfguard/Chat";
 import { ErrorBox } from "@/components/shelfguard/parts";
 import { PlayIcon } from "@/lib/icons";
-import { useRailOpen } from "@/lib/rail";
 import { navigate } from "@/lib/router";
 import { useMedia } from "@/lib/useMedia";
 import { STEPS, finishedAt, num, parsePath, running, sectionPath, stepProgress, useApi, useJob, type Overview, type Quality, type RunConfig } from "@/lib/shelfguard";
 
-/** The left panel's widths in px, as in the Studio: the rail (48 closed, 212 open) and the places beside it */
-const RAIL_PX = { closed: 48, open: 212 };
-const MENU_PX = 236;
-const MENU_MIN_PX = 200;
+/** The menu's width in px: one panel, ShelfGuard's places (the rest of ROIzor is in its header's switcher) */
+const MENU_PX = 256;
+const MENU_MIN_PX = 210;
 const pct = (px: number) => Math.round((px / Math.max(720, window.innerWidth - 24)) * 1000) / 10;
 
 export default function ShelfGuardPage({ path }: { path: string }) {
   const { section, id } = parsePath(path);
-  const s = SECTIONS[section];
+  // A place the menu doesn't know (an old link, or a reload mid-update) opens the Overview, never a blank page
+  const s = SECTIONS[section] ?? SECTIONS.overview;
   const narrow = useMedia("(max-width: 1100px)");
-  const [railOpen, toggleRail] = useRailOpen(false);
-  const railW = railOpen ? RAIL_PX.open : RAIL_PX.closed;
-  const sizes = useMemo(() => ({ menu: Math.min(50, pct(railW + MENU_PX)), menuMin: Math.min(45, pct(railW + MENU_MIN_PX)) }), [railW]);
+  const sizes = useMemo(() => ({ menu: Math.min(50, pct(MENU_PX)), menuMin: Math.min(45, pct(MENU_MIN_PX)) }), []);
   const ov = useApi<Overview & { results_at?: string }>("/api/overview");
   const retailers = useApi<Record<string, string>>("/api/retailers");
   const quality = useApi<Quality>("/api/quality");
@@ -67,12 +65,17 @@ export default function ShelfGuardPage({ path }: { path: string }) {
     if (path === "/shelfguard") navigate(sectionPath("overview"), { replace: true });
   }, [path]);
 
-  const run = async (over: Partial<RunConfig> = {}) => {
+  /** Starts a run with the settings in use, changed by `over`; a run that cannot start throws */
+  const runOrThrow = async (over: Partial<RunConfig> = {}) => {
     setRunError("");
     const cfg = await fetch("/api/config", { cache: "no-store" }).then((r) => r.json() as Promise<{ defaults: RunConfig; current: RunConfig }>).catch(() => null);
     const base = cfg ? { ...cfg.defaults, ...(cfg.current?.source ? cfg.current : {}) } : {};
+    await start({ ...base, ...over });
+  };
+  /** As Run again: a run that cannot start shows its error at the top of the page */
+  const run = async (over: Partial<RunConfig> = {}) => {
     try {
-      await start({ ...base, ...over });
+      await runOrThrow(over);
     } catch (e) {
       setRunError((e as Error).message);
     }
@@ -82,7 +85,6 @@ export default function ShelfGuardPage({ path }: { path: string }) {
   const counts: Counts = o
     ? {
         analyst: { value: o.analyst },
-        "review-data": { value: o.review_data, tone: "danger" },
         disputes: { value: o.filed },
         quality: { value: errors, tone: errors ? "danger" : undefined },
         deductions: { value: o.deductions },
@@ -104,16 +106,17 @@ export default function ShelfGuardPage({ path }: { path: string }) {
       ? ""
       : "Reading the last run…";
 
-  /** ROIzor's rail: the Optimization studio is the Studio's home; other places open their own route */
-  const onRail = (r: RailId) => (railRoutes[r] ? navigate(railRoutes[r]) : r === "optimization" && navigate("/"));
 
   const chat = section === "ask" || section === "inspect";
   const body = (() => {
     switch (section) {
       case "overview":
         return <OverviewView overview={o} error={ov.error} retailers={retailers.data ?? {}} />;
+      case "kpis":
+        return <KpisView />;
+      case "configure":
+        return <ConfigureView job={job} onRun={runOrThrow} />;
       case "analyst":
-      case "review-data":
       case "deductions":
       case "disputes":
         return <DeductionsView key={`${section}${window.location.search}`} section={section} id={id} overview={o} retailers={retailers.data ?? {}} />;
@@ -192,14 +195,13 @@ export default function ShelfGuardPage({ path }: { path: string }) {
       <div className="studio__frame">
         <main className="studio__design" aria-labelledby="sg-title">
           <ResizablePanelGroup key={narrow ? "narrow" : "wide"} direction="horizontal" className="studio__body">
-            <ResizablePanel key="menu" id={railOpen ? "sg-menu-rail-open" : "sg-menu"} defaultSize={sizes.menu} minSize={sizes.menuMin} maxSize={50}>
-              <aside className="surface dock" aria-label="Navigation">
-                <IconRail active="shelfguard" onChange={onRail} expanded={railOpen} onToggle={toggleRail} />
+            <ResizablePanel key="menu" id="sg-menu-one" defaultSize={sizes.menu} minSize={sizes.menuMin} maxSize={50}>
+              <aside className="surface dock sg-dock" aria-label="Navigation">
                 <SectionPanel active={section} counts={counts} />
               </aside>
             </ResizablePanel>
             <ResizableHandle aria-label="Resize the menu" />
-            <ResizablePanel key="view" id={railOpen ? "sg-view-rail" : "sg-view"} minSize={40}>
+            <ResizablePanel key="view" id="sg-view-one" minSize={40}>
               <section className="surface studio__view sg-view" aria-label={s.title}>
                 {chat ? (
                   <div className="sg-chatframe">

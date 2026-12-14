@@ -490,3 +490,43 @@ def test_words_after_promo_are_not_a_made_up_code(reference: str) -> None:
     # "amt 127849" or "May 2026" after "promo" is not a code, so the named id stands.
     views = read_agreements([{"id": "A201", "text": PROSE_A201}], PROSE_STORES).views
     assert match_one(_deduction(reference, "R08"), views) == ["A201"]
+
+
+CATALOGUE = [
+    {"product_id": "P001", "brand": "Ravenfield", "category": "beverages"},
+    {"product_id": "P002", "brand": "Ravenfield", "category": "personal_care"},
+    {"product_id": "P003", "brand": "Ravenfield", "category": "beverages"},
+    {"product_id": "P004", "brand": "Crestmoor", "category": "beverages"},
+]
+
+
+@pytest.mark.parametrize(
+    ("sentence", "ids"),
+    [
+        ("The covered products are Ravenfield beverages.", ("P001", "P003")),
+        ("It covers Ravenfield personal care only.", ("P002",)),
+        ("It covers all Ravenfield products.", ("P001", "P002", "P003")),
+        ("The covered range is the whole Crestmoor range.", ("P004",)),
+    ],
+)
+def test_a_range_named_in_words_becomes_product_ids(
+    sentence: str, ids: tuple[str, ...]
+) -> None:
+    text = (
+        "R04 will run the promotion in stores S001, S002. The promotion starts on "
+        "1 April 2026. The promotion ends on 30 September 2026. Fee: 50,000 per month. "
+        f"The compliance threshold is 80 percent. The mechanic agreed is display. {sentence}"
+    )
+    read = read_agreements([{"id": "A900", "text": text}], [], products=CATALOGUE)
+    assert read.views[0].products == ids
+
+
+def test_product_ids_written_out_win_over_a_named_range() -> None:
+    text = (
+        "R04 will run the promotion in stores S001. The promotion starts on 1 April 2026. "
+        "The promotion ends on 30 September 2026. Fee: 50,000 per month. The compliance "
+        "threshold is 80 percent. The mechanic agreed is display. "
+        "Covered products: P004. Halvora Consumer Products supplies Ravenfield goods."
+    )
+    read = read_agreements([{"id": "A901", "text": text}], [], products=CATALOGUE)
+    assert read.views[0].products == ("P004",)

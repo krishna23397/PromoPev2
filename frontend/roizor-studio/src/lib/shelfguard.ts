@@ -25,7 +25,9 @@ export type Score = {
 };
 
 export type RunConfig = {
-  source: "generate" | "folder";
+  source: "generate" | "folder" | "connector";
+  /** With source "connector": the saved connector the run reads first (Configure) */
+  connector_id?: string;
   seed: number;
   folder: string;
   match_method: "normalized" | "literal" | "fuzzy" | "llm" | "cascade";
@@ -256,6 +258,68 @@ export type FlaggedVisit = {
   evidence: Citation[];
   deductions: string[];
 };
+export type KpiRetailer = {
+  retailer_id: string;
+  retailer: string;
+  lines: number;
+  deducted_inr: number;
+  filed_inr: number;
+  analyst_inr: number;
+  valid_inr: number;
+  unearned_pct: number | null;
+  compliance_pct: number | null;
+  store_months: number;
+  oos_rate_pct: number | null;
+  median_lift_pct: number | null;
+};
+export type KpiDeal = {
+  agreement_id: string;
+  retailer: string;
+  mechanic: string;
+  start: string;
+  end: string;
+  fee_inr: number;
+  stores: number;
+  compliance_pct: number | null;
+  before_per_week: number | null;
+  during_per_week: number | null;
+  lift_pct: number | null;
+};
+export type KpiStore = {
+  store_id: string;
+  retailer: string;
+  region: string;
+  months_failed: number;
+  months_checked: number;
+  compliance_pct: number | null;
+  out_of_stock_months: number;
+};
+export type Kpis = {
+  as_of_date: string | null;
+  scored: boolean;
+  headline: {
+    deducted_inr: number;
+    lines: number;
+    filed_inr: number;
+    filed_lines: number;
+    analyst_inr: number;
+    analyst_lines: number;
+    unearned_pct: number | null;
+    compliance_pct: number | null;
+    store_months: number;
+    oos_rate_pct: number | null;
+    visits: number;
+    median_lift_pct: number | null;
+    deals_with_lift: number;
+    deals_without_baseline: number;
+    deals: number;
+  };
+  retailers: KpiRetailer[];
+  months: { month: string; store_months: number; compliance_pct: number | null }[];
+  deals: KpiDeal[];
+  weakest_stores: KpiStore[];
+  baseline_weeks: number;
+};
 export type VisitsReview = {
   checks: VisitCheck[];
   totals: {
@@ -307,6 +371,58 @@ export async function api<T>(path: string, init?: { method?: "GET" | "POST"; bod
     throw new ApiError(msg || (res.status === 404 ? "Not found" : res.status >= 500 ? "The ShelfGuard API isn't answering. Start it with: python -m uv run python demo/server.py" : `Request failed (${res.status})`), res.status);
   }
   return data as T;
+}
+
+/* ---------- Configure: uploads and connectors ---------- */
+
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+export type SchemaCheck = { id: string; title: string; status: "pass" | "fail"; detail: string };
+export type UploadResult = {
+  ok: boolean;
+  folder: string | null;
+  name: string;
+  bytes: number;
+  checks: SchemaCheck[];
+  files: { name: string; bytes: number }[];
+  skipped: { name: string; why: string }[];
+};
+export type ConnectorProperty = {
+  key: string;
+  label: string;
+  type: "text" | "number" | "secret" | "select" | "switch" | "path";
+  required?: boolean;
+  default?: string | number | boolean;
+  options?: string[];
+  hint?: string;
+};
+export type ConnectorKind = { label: string; description: string; properties: ConnectorProperty[] };
+export type Connector = { id: string; kind: string; name: string; properties: Record<string, string | number | boolean>; secrets_set: string[] };
+export type Connectors = { kinds: Record<string, ConnectorKind>; connectors: Connector[]; data_dir: string; max_upload_mb: number };
+export type ConnectorTest = { ok: boolean; detail: string; checks?: SchemaCheck[]; folder?: string };
+
+/** Sends the files to /api/upload as a form, reporting the bytes sent as they go (fetch can't report upload progress).
+ *  Each file's name is its path in the chosen folder, so agreements/ and _key/ can be told apart on the server */
+export type PickedFile = { file: File; path: string };
+export function uploadFiles(files: PickedFile[], onProgress: (sent: number, total: number) => void): Promise<UploadResult> {
+  const form = new FormData();
+  for (const f of files) form.append("files", f.file, f.path);
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/upload");
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded, e.total);
+    xhr.onerror = () => reject(new ApiError("The upload stopped: the ShelfGuard API isn't answering.", 0));
+    xhr.onload = () => {
+      let data: (UploadResult & { error?: string }) | null = null;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        data = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data) resolve(data);
+      else reject(new ApiError(data?.error || `The upload failed (${xhr.status})`, xhr.status));
+    };
+    xhr.send(form);
+  });
 }
 
 /* A run (or a rule change) makes everything read again: one counter every reader depends on */
@@ -453,8 +569,9 @@ export const humanize = (k: string) => k.replace(/_/g, " ").replace(/^./, (c) =>
 
 export type SectionId =
   | "overview"
+  | "kpis"
+  | "configure"
   | "analyst"
-  | "review-data"
   | "deductions"
   | "disputes"
   | "agreements"
@@ -478,8 +595,8 @@ export const NAV_GROUPS: { id: NavGroupId; title: string }[] = [
 const ORDER_KEY = "roizor-shelfguard-menu";
 type Order = Record<NavGroupId, SectionId[]>;
 export const DEFAULT_ORDER: Order = {
-  recover: ["overview", "analyst", "review-data", "deductions", "disputes", "agreements"],
-  data: ["visits", "quality", "rules"],
+  recover: ["overview", "kpis", "analyst", "deductions", "disputes", "agreements"],
+  data: ["configure", "visits", "quality", "rules"],
   prove: ["run", "research", "metrics"],
   assistant: ["ask", "inspect"],
 };
@@ -491,8 +608,12 @@ function readOrder(): Order {
     // Keep only known places, each once; anything new since the order was saved goes at its group's end
     const out = {} as Order;
     for (const g of NAV_GROUPS) {
-      const saved = (raw[g.id] ?? []).filter((id) => DEFAULT_ORDER[g.id].includes(id));
-      out[g.id] = [...new Set([...saved, ...DEFAULT_ORDER[g.id]])];
+      const list = [...new Set((raw[g.id] ?? []).filter((id) => DEFAULT_ORDER[g.id].includes(id)))];
+      // A place added since the order was saved goes in at its default position
+      DEFAULT_ORDER[g.id].forEach((id, i) => {
+        if (!list.includes(id)) list.splice(Math.min(i, list.length), 0, id);
+      });
+      out[g.id] = list;
     }
     return out;
   } catch {
@@ -543,7 +664,7 @@ export function useMenuOrder() {
 /** /shelfguard/<section>/<id> */
 export function parsePath(path: string): { section: SectionId; id: string | null } {
   const [, , section, id] = path.split("/");
-  const known: SectionId[] = ["overview", "analyst", "review-data", "deductions", "disputes", "agreements", "visits", "quality", "rules", "run", "research", "metrics", "ask", "inspect"];
+  const known: SectionId[] = ["overview", "kpis", "configure", "analyst", "deductions", "disputes", "agreements", "visits", "quality", "rules", "run", "research", "metrics", "ask", "inspect"];
   return { section: known.includes(section as SectionId) ? (section as SectionId) : "overview", id: id ? decodeURIComponent(id) : null };
 }
 export const sectionPath = (section: SectionId, id?: string | null) => `/shelfguard/${section}${id ? `/${encodeURIComponent(id)}` : ""}`;

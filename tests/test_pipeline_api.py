@@ -82,3 +82,23 @@ def test_a_data_error_says_what_went_wrong(tmp_path: Path) -> None:
     assert "91883.07" in message and "being rewritten" not in message
     missing = server.load_error(KeyError("deduction_id"), tmp_path, tmp_path / "r.json")
     assert "deduction_id" in missing and "SCHEMA.md" in missing
+
+
+def test_the_kpis_add_up(tmp_path: Path) -> None:
+    from pathlib import Path
+
+    from shelfguard.kpis import kpi_report
+
+    data = Path(__file__).resolve().parents[1] / "data" / "out"
+    if not (data / "deductions.csv").exists():
+        import pytest
+
+        pytest.skip("no data/out")
+    report = kpi_report(data, tmp_path / "no_results.json")
+    head = report["headline"]
+    assert head["lines"] == sum(r["lines"] for r in report["retailers"])
+    assert head["deals"] == len(report["deals"])
+    assert head["deals_with_lift"] == sum(
+        1 for d in report["deals"] if d["lift_pct"] is not None
+    )
+    assert not report["scored"] and head["filed_inr"] == 0

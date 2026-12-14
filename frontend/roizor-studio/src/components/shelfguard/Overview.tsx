@@ -46,7 +46,6 @@ export function OverviewView({ overview, error, retailers }: { overview: Overvie
       <div className="report__stats">
         <Kpi icon={HandCoinsIcon} label="Filed automatically" value={inrShort(o.filed_inr)} note={`${num(o.filed)} unearned lines, each with its evidence pack`} onClick={() => navigate(sectionPath("disputes"))} />
         <Kpi icon={InboxIcon} label="Needs a person" value={num(o.analyst)} note={`${inrShort(o.analyst_inr)} taken · over the limit, no deal or too few visits`} onClick={() => navigate(sectionPath("analyst"))} />
-        <Kpi icon={ShieldAlertIcon} label="Review data" value={num(o.review_data)} note={o.config.data_quality_gate ? "held by the data-quality gate" : "gate is off: nothing held"} onClick={() => navigate(sectionPath("review-data"))} />
         <Kpi icon={CircleCheckIcon} label="Earned, left alone" value={num(o.valid)} note={`${inrShort(o.valid_inr)} rightly taken by retailers`} onClick={() => navigate(`${sectionPath("deductions")}?case=valid`)} />
       </div>
 
@@ -75,20 +74,22 @@ export function OverviewView({ overview, error, retailers }: { overview: Overvie
         <Section
           title="Last run"
           icon={PlayIcon}
-          aside={o.run && <span className="small muted">{`${o.run.model} · ${o.run.model_calls} model calls · $${o.run.cost_usd.toFixed(4)}`}</span>}
+          aside={
+            steps.length ? (
+              <span className="small muted">{`${steps.filter((x) => x.status === "ok").length} of ${STEPS.length} steps · ${steps.reduce((t, x) => t + x.seconds, 0).toFixed(1)} s`}</span>
+            ) : undefined
+          }
         >
           {steps.length ? (
-            <ol className="sg-steps">
+            <ol className="sg-runsteps" aria-label="The run's steps">
               {STEPS.map((st, i) => {
                 const got = steps.find((x) => x.step_id === st.id);
                 return (
-                  <li key={st.id} className="sg-step" data-state={got?.status === "ok" ? "done" : got ? "failed" : undefined}>
-                    <span className="sg-step__n">
-                      <StatusIcon status={got?.status ?? "skip"} />
-                      {i + 1}
-                    </span>
-                    <span className="sg-step__name">{st.name}</span>
-                    <span className="small muted">{got ? `${got.seconds.toFixed(2)} s` : "not run"}</span>
+                  <li key={st.id} data-state={got?.status === "ok" ? "done" : got ? "failed" : "skip"}>
+                    <StatusIcon status={got?.status ?? "skip"} />
+                    <span className="sg-runsteps__n">{i + 1}</span>
+                    <span className="sg-runsteps__name" title={st.name}>{st.name}</span>
+                    <span className="sg-runsteps__time">{got ? `${got.seconds.toFixed(2)} s` : "not run"}</span>
                   </li>
                 );
               })}
@@ -98,9 +99,11 @@ export function OverviewView({ overview, error, retailers }: { overview: Overvie
               {`The figures are from the results written ${(o as Overview & { results_at?: string }).results_at ?? "earlier"}. Press Run again to watch each of the nine blocks run.`}
             </p>
           )}
-          <p className="small muted" style={{ margin: 0 }}>
-            {`${num(o.deductions)} deductions · ${num(o.visits)} visits · ${num(o.sales)} weekly sales rows · ${num(o.agreements)} agreement files · auto-file limit ${inr(o.limit)} · ${o.config.method === "agent" ? "rules + agent brief" : "rules only"} · ${o.config.match_method} matching`}
-          </p>
+          <ul className="sg-runmeta small muted" aria-label="What the run read and how it was set">
+            {o.run && <li>{`${o.run.model} · ${num(o.run.model_calls)} model calls · $${o.run.cost_usd.toFixed(4)}`}</li>}
+            <li>{`${num(o.deductions)} deductions · ${num(o.visits)} visits · ${num(o.sales)} sales rows · ${num(o.agreements)} agreement files`}</li>
+            <li>{`Auto-file limit ${inr(o.limit)} · ${o.config.method === "agent" ? "rules + agent brief" : "rules only"} · ${o.config.match_method} matching`}</li>
+          </ul>
         </Section>
         <Section title="Cases in this data" icon={LayersIcon}>
           {groups

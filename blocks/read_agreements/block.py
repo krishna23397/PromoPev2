@@ -44,8 +44,17 @@ class ReadAgreements(Block[ReadAgreementsInput, ReadAgreementsOutput]):
             if ctx.model is not None and settings.model_reads_gaps
             else None
         )
+        products = (
+            ctx.store.query("SELECT * FROM raw.products")
+            if "raw.products" in ctx.store.tables()
+            else []
+        )
         read = read_agreements(
-            ctx.store.documents("agreements"), stores, settings.date_order, extract
+            ctx.store.documents("agreements"),
+            stores,
+            settings.date_order,
+            extract,
+            products=products,
         )
         views = read.views
         rows = [view_to_row(view) for view in views]

@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 from collections import defaultdict
@@ -49,6 +50,7 @@ DEFAULTS: dict[str, Any] = {
     "source": "generate",
     "seed": 42,
     "folder": "",
+    "connector_id": "",
     "match_method": "normalized",
     "guard_references": True,
     "auto_file_limit_inr": None,
@@ -776,14 +778,24 @@ def _score_stamp(data_dir: Path) -> str:
 def _config(payload: dict) -> dict[str, Any]:
     config = dict(DEFAULTS)
     config.update({key: payload[key] for key in DEFAULTS if key in payload})
-    if config["source"] not in ("generate", "folder"):
-        raise ValueError("source must be generate or folder")
+    if config["source"] not in ("generate", "folder", "connector"):
+        raise ValueError("source must be generate, folder or connector")
     try:
         config["seed"] = int(config["seed"])
     except (TypeError, ValueError):
         raise ValueError("seed must be a whole number") from None
     if not 0 <= config["seed"] <= 1_000_000:
         raise ValueError("seed must be from 0 to 1000000")
+    if config["source"] == "connector":
+        from shelfguard import connectors
+
+        try:
+            item = connectors.get(ROOT, str(config["connector_id"]))
+        except KeyError:
+            raise ValueError("no such connector: pick one on Configure") from None
+        if item["kind"] == "folder":  # a folder connector is a folder run
+            config["source"] = "folder"
+            config["folder"] = str(connectors.folder_of(ROOT, item["properties"]))
     if config["source"] == "folder":
         folder = Path(str(config["folder"]).strip()).expanduser()
         if not folder.is_absolute():
@@ -971,6 +983,38 @@ def _model_provider() -> str:
     return "" if provider in ("", "none", "offline") else provider
 
 
+def _read_connector(config: dict[str, Any]) -> Path:
+    """A run on a database starts here: its tables into data/imports/<name>-<time>/,
+    checked as an upload is checked. The folder is the run's data from then on."""
+    from shelfguard import connectors, upload
+    from shelfguard.dbimport import read_connector
+
+    item = connectors.get(ROOT, str(config["connector_id"]))
+    label = connectors.KINDS[item["kind"]]["label"]
+    slug = re.sub(r"[^a-z0-9]+", "-", item["name"].lower()).strip("-")[:30] or item["kind"]
+    folder = upload.new_folder(ROOT, under="imports", prefix=slug)
+    JOB.log.append(f"Reading {item['name']} ({label}) into {_relative(folder)}.")
+    try:
+        read_connector(item["kind"], item["properties"], folder, JOB.log.append)
+        checks = upload.check_folder(folder, fill_meta=True)
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    failed = [check for check in checks if not check.passed]
+    if failed:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise RuntimeError(
+            f"What {item['name']} holds fails {len(failed)} of {len(checks)} schema checks, "
+            "so nothing was run. "
+            + " ".join(f"{check.title}: {check.detail}" for check in failed)
+        )
+    JOB.log.append(f"All {len(checks)} schema checks pass.")
+    upload.prune(ROOT, keep=[Handler.data_dir, folder], under="imports")
+    # The run's data is this folder now (Run again reads the database afresh)
+    config["folder"] = str(folder)
+    return folder
+
+
 def _run_job(config: dict[str, Any]) -> None:
     try:
         if config["source"] == "generate":
@@ -987,6 +1031,8 @@ def _run_job(config: dict[str, Any]) -> None:
                 f"{summary['visits']} visits, {summary['agreements']} agreements, "
                 f"{summary['sales']} sales rows."
             )
+        elif config["source"] == "connector":
+            data_dir = _read_connector(config)
         else:
             data_dir = Path(config["folder"])
             JOB.log.append(f"Using the data in {data_dir}.")
@@ -1621,6 +1667,34 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, csv.Error, ValueError) as exc:
                 self._json(409, {"error": str(exc)})
             return
+        if parsed.path == "/api/connectors":
+            from shelfguard.connectors import listing
+
+            self._json(
+                200,
+                {
+                    **listing(ROOT),
+                    "data_dir": str(self.data_dir),
+                    "max_upload_mb": 50,
+                },
+            )
+            return
+        if parsed.path == "/api/kpis":
+            from shelfguard.kpis import kpi_report
+
+            try:
+                self._json(200, kpi_report(self.data_dir, self.results_path))
+            except (
+                OSError,
+                csv.Error,
+                json.JSONDecodeError,
+                KeyError,
+                ValueError,
+            ) as exc:
+                self._json(
+                    409, {"error": load_error(exc, self.data_dir, self.results_path)}
+                )
+            return
         if parsed.path == "/api/benchmark":
             path = ROOT / "research" / "benchmark.json"
             self._json(
@@ -1637,7 +1711,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             loaded = _load(self.data_dir, self.results_path)
         except (OSError, csv.Error, json.JSONDecodeError, KeyError, ValueError) as exc:
-            self._json(409, {"error": load_error(exc, self.data_dir, self.results_path)})
+            self._json(
+                409, {"error": load_error(exc, self.data_dir, self.results_path)}
+            )
             return
         if parsed.path == "/api/overview":
             payload = overview(loaded)
@@ -1702,8 +1778,100 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send(404, b"not found", "text/plain; charset=utf-8")
 
+    def _upload(self) -> None:
+        """POST /api/upload: multipart files into a folder of their own, then the schema checks.
+
+        Answers {ok, folder, checks, files, skipped, bytes}. A folder that fails a check
+        is removed: nothing is run on it, and the page asks for the corrected files.
+        """
+        from email import policy
+        from email.parser import BytesParser
+
+        from shelfguard import upload
+
+        ctype = self.headers.get("Content-Type") or ""
+        length = int(self.headers.get("Content-Length") or "0")
+        if not ctype.startswith("multipart/form-data"):
+            self._json(400, {"error": "send the files as multipart/form-data"})
+            return
+        if (
+            length > upload.MAX_BYTES + 1024 * 1024
+        ):  # the files, plus room for the form's own lines
+            self.close_connection = True
+            self._json(
+                413,
+                {
+                    "error": f"The upload is {length / 1024 / 1024:.1f} MB; the limit is 50 MB."
+                },
+            )
+            return
+        if JOB.lock.locked():
+            self._json(409, {"error": "a run is going: upload when it has finished"})
+            return
+        body = self.rfile.read(length)
+        message = BytesParser(policy=policy.HTTP).parsebytes(
+            b"Content-Type: " + ctype.encode("latin-1") + b"\r\n\r\n" + body
+        )
+        files = [
+            (str(part.get_filename()), part.get_payload(decode=True) or b"")
+            for part in message.iter_parts()
+            if part.get_filename()
+        ]
+        if not files:
+            self._json(400, {"error": "no files in the upload"})
+            return
+        total = sum(len(data) for _, data in files)
+        folder = upload.new_folder(ROOT)
+        saved = upload.save_files(folder, files)
+        checks = upload.check_folder(folder, total, fill_meta=True)
+        ok = all(check.passed for check in checks)
+        if ok:
+            upload.prune(ROOT, keep=[Handler.data_dir, folder])
+        else:
+            shutil.rmtree(folder, ignore_errors=True)
+        self._json(
+            200,
+            {
+                "ok": ok,
+                "folder": str(folder) if ok else None,
+                "name": folder.name,
+                "bytes": total,
+                "checks": [check.as_dict() for check in checks],
+                **saved,
+            },
+        )
+
+    def _connectors(self, action: str, payload: dict) -> None:
+        """POST /api/connectors/{save,delete,test}."""
+        from shelfguard import connectors
+
+        try:
+            if action == "save":
+                self._json(200, connectors.save(ROOT, payload))
+            elif action == "delete":
+                connectors.delete(ROOT, str(payload.get("id") or ""))
+                self._json(200, {"deleted": payload.get("id")})
+            elif action == "test":
+                kind = str(payload.get("kind") or "")
+                old = (
+                    connectors.get(ROOT, str(payload["id"]))["properties"]
+                    if payload.get("id")
+                    else None
+                )
+                props = connectors.clean(kind, payload.get("properties") or {}, old)
+                self._json(200, connectors.test(ROOT, kind, props))
+            else:
+                self._send(404, b"not found", "text/plain; charset=utf-8")
+        except KeyError:
+            self._json(404, {"error": "no such connector"})
+        except ValueError as exc:
+            self._json(400, {"error": str(exc)})
+
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if parsed.path == "/api/upload":
+            self._upload()
+            return
         try:
             payload = self._body()
         except (json.JSONDecodeError, ValueError):
@@ -1727,6 +1895,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
                 return
             self._json(200, result)
+            return
+        if parsed.path.startswith("/api/connectors/"):
+            self._connectors(parsed.path.rsplit("/", 1)[-1], payload)
             return
         if parsed.path == "/api/rules":
             from shelfguard.rules_config import set_rule, version
@@ -1753,7 +1924,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         # A run that uses the model is not repeated: when the run on screen had the same
         # data, settings, rules, code and models, it is reported as finished instead.
-        fingerprint = run_fingerprint(config) if config["use_model"] else ""
+        # A database may have changed since the last run, so a run on one always runs
+        fingerprint = (
+            run_fingerprint(config)
+            if config["use_model"] and config["source"] != "connector"
+            else ""
+        )
         last = (
             _already_finished(fingerprint)
             if fingerprint and not payload.get("force")

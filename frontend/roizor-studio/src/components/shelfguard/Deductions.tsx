@@ -27,11 +27,11 @@ import {
 } from "@/lib/shelfguard";
 import { DataTable, ErrorBox, Loading, RouteBadge, StatusIcon } from "./parts";
 
-const ROUTE_FOR: Partial<Record<SectionId, string>> = { analyst: "analyst", "review-data": "review_data", disputes: "auto_filed" };
+const ROUTE_FOR: Partial<Record<SectionId, string>> = { analyst: "analyst", disputes: "auto_filed" };
 
 export function DeductionsView({ section, id, overview, retailers }: { section: SectionId; id: string | null; overview: Overview | null; retailers: Record<string, string> }) {
   const fixedRoute = ROUTE_FOR[section] ?? "";
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get("q") ?? "");
   const [route, setRoute] = useState("");
   const [caseKey, setCaseKey] = useState(() => new URLSearchParams(window.location.search).get("case") ?? "");
   const params = new URLSearchParams();

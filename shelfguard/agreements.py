@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -41,6 +41,9 @@ AGREEMENT_FILE = re.compile(r"A\d{3,4}", re.IGNORECASE)
 AMENDMENT_FILE = re.compile(r"(A\d{3,4})_amend_(\d+)", re.IGNORECASE)
 _STORE_ID = re.compile(r"\bS\d{3,5}\b")
 _PRODUCT_ID = re.compile(r"\bP\d{3,5}\b")
+# A sentence that states the covered range by name ("The covered products are
+# Ravenfield beverages", "It covers all Crestmoor products", "the whole Sunvale range").
+_RANGE_WORDS = re.compile(r"\b(products?|range|included|covers?|covered)\b", re.I)
 _CLUSTER = re.compile(r"\bcluster\s+([A-Z]\d{2,4}-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)")
 _PROMO = re.compile(r"\b[A-Z]{2,}-R\d{2,4}-\d{2}-\d{3,5}\b|\bPC-\d{4}\b")
 _RETAILER = re.compile(r"(?<![\w-])R\d{2,4}\b")
@@ -362,6 +365,18 @@ def load_agreements(
     return read_folder(folder, stores, date_order).views
 
 
+def _catalogue(folder: Path) -> list[dict[str, str]]:
+    """products.csv beside the agreements folder, for agreements that name a range."""
+
+    import csv
+
+    path = folder.parent / "products.csv"
+    if not path.is_file():
+        return []
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
 def read_folder(
     folder: Path, stores: list[dict], date_order: str | None = None
 ) -> AgreementRead:
@@ -371,7 +386,60 @@ def read_folder(
         [{"id": path.stem, "text": path.read_text(encoding="utf-8")} for path in files],
         stores,
         date_order,
+        products=_catalogue(folder),
     )
+
+
+def range_products(
+    texts: list[str], products: Sequence[Mapping[str, Any]]
+) -> tuple[str, str] | None:
+    """Products named as a brand and, if given, its categories: ("P001|P007", quote).
+
+    The latest document that names a range wins (an amendment over the base).
+    """
+
+    by_brand: dict[str, list[Mapping[str, Any]]] = {}
+    for row in products:
+        brand = str(row.get("brand") or "").strip()
+        if brand and row.get("product_id"):
+            by_brand.setdefault(brand, []).append(row)
+    if not by_brand:
+        return None
+    brands = sorted(by_brand, key=len, reverse=True)
+    for text in reversed(texts):
+        for sentence in _SENTENCE.split(text.replace("\n", " ")):
+            if not _RANGE_WORDS.search(sentence):
+                continue
+            brand = next(
+                (
+                    b
+                    for b in brands
+                    if re.search(rf"\b{re.escape(b)}\b", sentence, re.I)
+                ),
+                None,
+            )
+            if brand is None:
+                continue
+            rows = by_brand[brand]
+            categories = {
+                str(row.get("category") or "")
+                for row in rows
+                if row.get("category")
+                and re.search(
+                    r"\b"
+                    + r"[\s_-]".join(map(re.escape, str(row["category"]).split("_")))
+                    + r"\b",
+                    sentence,
+                    re.I,
+                )
+            }
+            ids = [
+                str(row["product_id"]).strip()
+                for row in rows
+                if not categories or str(row.get("category") or "") in categories
+            ]
+            return "|".join(dict.fromkeys(sorted(ids))), sentence.strip(" -")
+    return None
 
 
 def agreements_from_documents(
@@ -403,11 +471,14 @@ def read_agreements(
     stores: list[dict[str, Any]],
     date_order: str = DEFAULT_DATE_ORDER,
     extract: Extractor | None = None,
+    products: Sequence[Mapping[str, Any]] | None = None,
 ) -> AgreementRead:
     """Base agreements merged with their amendments, in amendment-number order.
 
     `extract` (optional, a model) is asked only about an agreement the rules
-    left without a term the checks need, and only for those terms.
+    left without a term the checks need, and only for those terms. `products`
+    (products.csv rows, optional) turns a range named in words ("Ravenfield
+    beverages") into product ids; the products never decide a finding.
     """
 
     bases: dict[str, tuple[dict[str, str], dict[str, str]]] = {}
@@ -466,6 +537,10 @@ def read_agreements(
                 sorted(stores_by_cluster.get(data["cluster"], []))
             )
             file_for["stores"] = file_for.get("cluster", agreement_id)
+        if not data.get("products") and products:
+            named = range_products(texts.get(agreement_id, []), products)
+            if named and named[0]:
+                data["products"], quotes["products"] = named
         if not data.get("retailer_id"):
             # Named, not numbered ("Dunewick Daily will run..."): the stores say whose it is.
             owners = {
@@ -589,7 +664,14 @@ def agreements_in_store(
     tables = set(store.tables())
     if "clean.agreements" not in tables:
         stores = store.query("SELECT store_id, retailer_id, cluster FROM raw.stores")
-        return read_agreements(store.documents("agreements"), stores, date_order)
+        products = (
+            store.query("SELECT * FROM raw.products")
+            if "raw.products" in tables
+            else []
+        )
+        return read_agreements(
+            store.documents("agreements"), stores, date_order, products=products
+        )
     read = AgreementRead(
         views=[
             view_from_row(row) for row in store.query("SELECT * FROM clean.agreements")

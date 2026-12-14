@@ -19,7 +19,7 @@ import { Icon } from "@/components/studio/Icon";
 import { ChartColumnIcon, ClockIcon, CpuIcon, FlaskIcon, GaugeIcon, MicroscopeIcon, PlayIcon, ScanSearchIcon, ShieldCheckIcon, WorkflowIcon } from "@/lib/icons";
 import { openPipelineInStudio } from "@/lib/pipeline";
 import { navigate } from "@/lib/router";
-import { STEPS, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type Job, type Metrics, type ModelLabels, type Overview, type RunConfig, type Score } from "@/lib/shelfguard";
+import { STEPS, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type Connectors, type Job, type Metrics, type ModelLabels, type Overview, type RunConfig, type Score } from "@/lib/shelfguard";
 import { AlreadyDone, BarChart, DataTable, ErrorBox, Kpi, Loading, Section, StatusIcon } from "./parts";
 
 type ConfigResponse = { defaults: RunConfig; current: RunConfig; model_provider: string; models?: ModelLabels; data_dir: string; demo_data: string };
@@ -36,6 +36,7 @@ function modelsLine(m: ModelLabels | undefined, provider: string) {
 
 export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<RunConfig>) => Promise<void> }) {
   const cfg = useApi<ConfigResponse>("/api/config");
+  const conn = useApi<Connectors>("/api/connectors");
   const [form, setForm] = useState<RunConfig | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -69,11 +70,20 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
               options={[
                 { value: "generate", label: "Fresh data from a seed" },
                 { value: "folder", label: "A folder in the shared schema" },
+                { value: "connector", label: "A connector" },
               ]}
             />
           </div>
           {form.source === "generate" ? (
             <NumberInput label="Seed" value={form.seed} min={0} max={999999} onValueChange={(v) => set("seed", v ?? 42)} hint={`Written to ${cfg.data.demo_data}, with 32 planted data-quality faults.`} />
+          ) : form.source === "connector" ? (
+            <Select
+              label="Connector"
+              value={form.connector_id ?? ""}
+              onChange={(v) => set("connector_id", v)}
+              placeholder={conn.data?.connectors.length ? "Pick a connector" : "None yet: add one on Configure"}
+              options={(conn.data?.connectors ?? []).map((c) => ({ value: c.id, label: c.name, description: `${conn.data?.kinds[c.kind]?.label ?? c.kind}: read first, checked, then run` }))}
+            />
           ) : (
             <TextField label="Folder" value={form.folder} onChange={(e) => set("folder", e.target.value)} placeholder="data/out or the other team's folder" hint="A folder with no _key/ is run but not scored." />
           )}

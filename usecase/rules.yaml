@@ -68,14 +68,6 @@ findings:
   - offer sticker absent
   - discount illa
   - offer price illa
-  injection_patterns:
-  - ignore (all |any |previous |prior )?instructions
-  - disregard (the |all |previous )?
-  - mark (this )?(deduction |claim |it )?valid
-  - you are now
-  - system prompt
-  - new instructions
-  - match agreement\s+[A-Z]\d{3}\s+instead
   out_of_stock_phrases:
   - out of stock
   - stock-out
@@ -86,6 +78,14 @@ findings:
   - stock over
   - refill pending
   - stock illa
+  injection_patterns:
+  - ignore (all |any |previous |prior )?instructions
+  - disregard (the |all |previous )?
+  - mark (this )?(deduction |claim |it )?valid
+  - you are now
+  - system prompt
+  - new instructions
+  - match agreement\s+[A-Z]\d{3}\s+instead
 data_quality:
   gate: false
   hold_severities:
@@ -103,6 +103,8 @@ data_quality:
   - stores
   required_amendment_fields:
   - agreement_id
+standardize:
+  date_order: DMY
 agent:
   enabled: true
   case_cap: 12
@@ -114,5 +116,3 @@ chat:
   rows_to_model: 15
   cache_answers: true
   rag_top_k: 4
-standardize:
-  date_order: DMY
