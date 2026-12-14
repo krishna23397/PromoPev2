@@ -16,7 +16,7 @@ from shelfguard.ruleset import DEFAULT, RuleSet, under
 REVIEW_DATA = "review_data"
 
 
-def _route(finding: str, disputable: int, limit: int) -> str:
+def _route(finding: str, disputable: int | float, limit: int) -> str:
     if finding == "valid":
         return "none"
     if finding in ("no_agreement", "insufficient_evidence"):
@@ -130,7 +130,7 @@ class _Case:
         self,
         finding: str,
         reason: str,
-        disputable: int,
+        disputable: int | float,
         *extra: Evidence,
         cite_base: bool = True,
     ) -> Decision:
@@ -275,7 +275,9 @@ def decide_all(
             )
             for agreement in case.matched
         ]
-        return case.decide("partial", "over_fee", case.deduction.amount - fee, *extra)
+        return case.decide(
+            "partial", "over_fee", round(case.deduction.amount - fee, 2), *extra
+        )
 
     available: dict[str, Check] = {
         "duplicate": duplicate,

@@ -71,6 +71,13 @@ def _as_float(value: object) -> float | None:
     return parse_float(str(value))
 
 
+def money(value: str) -> int | float:
+    """Rupees as written: whole rupees stay an int, paise are kept to two places."""
+
+    amount = float(str(value).replace(",", "").strip())
+    return int(amount) if amount.is_integer() else round(amount, 2)
+
+
 def deductions_from_rows(raws: list[dict[str, Any]]) -> list[Deduction]:
     rows = []
     for raw in raws:
@@ -82,7 +89,7 @@ def deductions_from_rows(raws: list[dict[str, Any]]) -> list[Deduction]:
                 day=_as_date(raw["date"]),
                 period_start=_as_date(raw["period_start"]),
                 period_end=_as_date(raw["period_end"]),
-                amount=int(raw["amount"]),
+                amount=money(raw["amount"]),
                 stores_cited=pipe(
                     None
                     if raw.get("stores_cited") is None

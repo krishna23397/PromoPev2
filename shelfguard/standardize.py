@@ -140,7 +140,9 @@ def parse_date(text: str, order: str = DEFAULT_DATE_ORDER) -> date | None:
 
 
 _MONEY = re.compile(
-    r"(?:₹|\brs\.?|\binr\b)\s*(?P<amount>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>lakhs?|lacs?|crores?)?",
+    r"(?:₹|\brs\.?|\binr\b)\s*(?P<amount>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>lakhs?|lacs?|crores?)?"
+    # "1.5 lakh" needs no Rs: the unit says it is money.
+    r"|(?<![\w.])(?P<bare>\d+(?:\.\d+)?)\s*(?P<bareunit>lakhs?|lacs?|crores?)\b",
     re.IGNORECASE,
 )
 _UNIT = {"lakh": 100_000, "lac": 100_000, "crore": 10_000_000}
@@ -152,8 +154,8 @@ def parse_money(text: str) -> int | None:
     match = _MONEY.search(text or "")
     if not match:
         return None
-    amount = float(match.group("amount").replace(",", ""))
-    unit = (match.group("unit") or "").lower().rstrip("s")
+    amount = float((match.group("amount") or match.group("bare")).replace(",", ""))
+    unit = (match.group("unit") or match.group("bareunit") or "").lower().rstrip("s")
     return round(amount * _UNIT.get(unit, 1))
 
 

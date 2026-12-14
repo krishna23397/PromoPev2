@@ -83,6 +83,9 @@ PRICE_ABSENT = (
 # left unticked. Notes only ever take compliance away, never grant it.
 OUT_OF_STOCK_NOTED = (
     "out of stock",
+    "stock-out",
+    "stockout",
+    "stock out",
     "no stock",
     "shelf empty",
     "stock over",

@@ -1,0 +1,98 @@
+{
+  "model_split": {
+    "small": {
+      "model": "azure:gpt-6-luna",
+      "runs": [
+        {
+          "match_accuracy": 0.9829059829059829,
+          "seconds": 32.4,
+          "calls": 8,
+          "cost_usd": 0.001792,
+          "input_tokens": 9597,
+          "output_tokens": 1664
+        },
+        {
+          "match_accuracy": 0.9829059829059829,
+          "seconds": 28.7,
+          "calls": 8,
+          "cost_usd": 0.001722,
+          "input_tokens": 9597,
+          "output_tokens": 1525
+        }
+      ]
+    },
+    "large": {
+      "model": "azure:gpt-6.2-sol",
+      "runs": [
+        {
+          "match_accuracy": 0.9829059829059829,
+          "seconds": 17.8,
+          "calls": 8,
+          "cost_usd": 0.026194,
+          "input_tokens": 9597,
+          "output_tokens": 700
+        },
+        {
+          "match_accuracy": 0.9829059829059829,
+          "seconds": 15.3,
+          "calls": 8,
+          "cost_usd": 0.026314,
+          "input_tokens": 9597,
+          "output_tokens": 712
+        }
+      ]
+    }
+  },
+  "durable": {
+    "without_cache": {
+      "first": {
+        "match_accuracy": 0.9829059829059829,
+        "seconds": 37.7,
+        "calls": 9,
+        "cost_usd": 0.002002,
+        "input_tokens": 10775,
+        "output_tokens": 1850
+      },
+      "restart": {
+        "match_accuracy": 0.9829059829059829,
+        "seconds": 36.2,
+        "calls": 9,
+        "cost_usd": 0.002042,
+        "input_tokens": 10809,
+        "output_tokens": 1919
+      }
+    },
+    "with_cache": {
+      "first": {
+        "match_accuracy": 0.9829059829059829,
+        "seconds": 31.7,
+        "calls": 8,
+        "cost_usd": 0.001764,
+        "input_tokens": 9597,
+        "output_tokens": 1605
+      },
+      "restart": {
+        "match_accuracy": 0.9829059829059829,
+        "seconds": 0.2,
+        "calls": 8,
+        "cost_usd": 0.0,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    }
+  },
+  "rerank_with_model": {
+    "questions": 20,
+    "doc_questions": 20,
+    "bm25_top1": 0.45,
+    "bm25_top4": 0.85,
+    "rerank_top1": 0.45,
+    "rerank_top4": 0.8,
+    "model_top1": 0.8,
+    "model_top4": 0.85,
+    "model": "azure:gpt-6.2-sol",
+    "model_calls": 20,
+    "model_cost_usd": 0.030326
+  },
+  "data_dir": "D:\\PromoPe\\data\\out"
+}

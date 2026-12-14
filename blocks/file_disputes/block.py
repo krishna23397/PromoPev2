@@ -19,7 +19,7 @@ class DecisionIn(BaseModel):
     agreement_ids: list[str]
     finding: str
     reason: str
-    disputable_amount: int
+    disputable_amount: int | float
     route: str
     evidence: list[Evidence]
     sales_context: str = ""

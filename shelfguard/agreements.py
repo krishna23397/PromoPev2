@@ -73,6 +73,7 @@ MECHANIC_WORDS: dict[str, tuple[str, ...]] = {
         "facings",
         "planogram",
         "shelf space",
+        "shelf share",
     ),
 }
 
@@ -147,6 +148,103 @@ def _old_format(text: str) -> tuple[dict[str, str], dict[str, str]] | None:
     return (data, quotes) if data else None
 
 
+_SENTENCE = re.compile(r"(?<=[.;!?])\s+(?=[A-Z(])")
+_CODE_LABEL = re.compile(
+    r"\bcode\s*(?:is\s+|:\s*)?([A-Za-z]{2,6}-?\d{3,6})\b"
+    r"|\bcode\b[^.]{0,40}?\b([A-Z]{2,6}-?\d{3,6})\b",
+    re.I,
+)
+_START_WORDS = re.compile(r"\b(starts?|started|begins?|commenc\w*|effective|from)\b", re.I)
+_END_WORDS = re.compile(r"\b(ends?|ended|expir\w*|until|till|closes?)\b", re.I)
+_FEE_WORDS = re.compile(r"\b(fee|per month|monthly|a month|claim)\b", re.I)
+_COMPLY = re.compile(r"complian|\bcomply\b|\baccepted\b", re.I)
+_MECHANIC_SENTENCE = re.compile(
+    r"\bmechanics?\b|\bexecution\b|promotion type|^the retailer will\b"
+    r"|\bretailer (?:will )?(?:deliver|provide|offer|run|put)s?\b|in return for the fee",
+    re.I,
+)
+_BARE_AMOUNT = re.compile(r"(?<![\w/.-])(\d{1,3}(?:,\d{2,3})+|\d{4,})(?:\.\d+)?(?![\w/-])")
+
+
+def _bare_fee(sentence: str) -> int | None:
+    """A fee written without Rs or INR, in a sentence that says it is a fee."""
+
+    for match in _BARE_AMOUNT.finditer(sentence):
+        number = match.group(0).replace(",", "")
+        if "," not in match.group(0) and len(number.split(".")[0]) == 4 and 1900 <= int(number.split(".")[0]) <= 2100:
+            continue  # a year
+        return round(float(number))
+    return None
+
+
+def _read_sentence(
+    whole: str,
+    label: str,
+    value: str,
+    quote: str,
+    date_order: str,
+    put: Callable[[str, str, str], None],
+    data: dict[str, str],
+    mechanics: list[str],
+    bad: list[str],
+    quotes: dict[str, str],
+) -> None:
+    """Every term one sentence states. A sentence may state several."""
+
+    dates = find_dates(value, date_order)
+    bad += [item.raw for item in dates if not item.valid]
+    if _SIGNED.search(label or whole) and dates and not _TERM_WORDS.search(label):
+        if dates[0].valid:
+            put("signed_date", str(dates[0].first()), quote)
+        return
+    promo = _PROMO.search(value) or _CODE_LABEL.search(value)
+    if promo:
+        code = next((group for group in promo.groups() if group), promo.group(0))
+        put("promo_code", code.upper(), quote)
+    stores = _STORE_ID.findall(value)
+    cluster = _CLUSTER.search(value)
+    if stores:
+        put("stores", "|".join(dict.fromkeys(stores)), quote)
+        data.pop("cluster", None)
+    elif cluster:
+        put("cluster", cluster.group(1), quote)
+        data.pop("stores", None)
+    products = _PRODUCT_ID.findall(value)
+    if products:
+        put("products", "|".join(dict.fromkeys(products)), quote)
+    lowered = whole.lower()
+    percent = parse_percent(value)
+    if percent is not None and _COMPLY.search(lowered):
+        put("compliance_threshold_pct", str(percent), quote)
+    elif percent is not None and re.search(r"shelf|facings|category space", lowered):
+        put("shelf_share_pct", str(percent), quote)
+    fee = parse_money(value)
+    if fee is None and _FEE_WORDS.search(whole) and not promo and percent is None:
+        fee = _bare_fee(value)
+    if fee is not None:
+        put("monthly_fee_inr", str(fee), quote)
+    valid = [item for item in dates if item.valid]
+    if valid and len(dates) == len(valid):
+        if len(valid) >= 2:
+            put("start_date", str(valid[0].first()), quote)
+            put("end_date", str(valid[-1].last()), quote)
+        elif _START_WORDS.search(whole) and not _END_WORDS.search(whole):
+            put("start_date", str(valid[0].first()), quote)
+        elif _END_WORDS.search(whole) and not _START_WORDS.search(whole):
+            put("end_date", str(valid[0].last()), quote)
+        elif _TERM_WORDS.search(whole):
+            put("start_date", str(valid[0].first()), quote)
+            put("end_date", str(valid[0].last()), quote)
+    retailer = _RETAILER.search(value)
+    if retailer and (_RETAILER_WORDS.search(whole) or "retailer_id" not in data):
+        put("retailer_id", retailer.group(0), quote)
+    if _MECHANIC_LABEL.search(label) or _MECHANIC_SENTENCE.search(whole):
+        found = mechanics_in(value)
+        if found:
+            mechanics.extend(m for m in found if m not in mechanics)
+            quotes["mechanic"] = quote
+
+
 def parse_terms(
     text: str, date_order: str = DEFAULT_DATE_ORDER
 ) -> tuple[dict[str, str], dict[str, str]]:
@@ -170,64 +268,25 @@ def parse_terms(
         quotes[key] = quote
 
     for quote, label, value in _lines(text):
-        whole = f"{label} {value}".strip()
-        named = _NAMED_AGREEMENT.search(whole)
+        named = _NAMED_AGREEMENT.search(f"{label} {value}")
         if named and "agreement_id" not in data:
             put("agreement_id", named.group(1).upper(), quote)
         if quote.startswith("#"):
             continue
-        dates = find_dates(value, date_order)
-        bad += [item.raw for item in dates if not item.valid]
-        if _SIGNED.search(label or whole) and dates and not _TERM_WORDS.search(label):
-            if dates[0].valid:
-                put("signed_date", str(dates[0].first()), quote)
-            continue
-        promo = _PROMO.search(value)
-        if promo:
-            put("promo_code", promo.group(0), quote)
-            continue
-        stores = _STORE_ID.findall(value)
-        cluster = _CLUSTER.search(value)
-        if stores or cluster:
-            if stores:
-                put("stores", "|".join(dict.fromkeys(stores)), quote)
-                data.pop("cluster", None)
-            else:
-                put("cluster", cluster.group(1) if cluster else "", quote)
-                data.pop("stores", None)
-            continue
-        products = _PRODUCT_ID.findall(value)
-        if products:
-            put("products", "|".join(dict.fromkeys(products)), quote)
-            continue
-        percent = parse_percent(value)
-        lowered = whole.lower()
-        if percent is not None and re.search(r"complian", lowered):
-            put("compliance_threshold_pct", str(percent), quote)
-            continue
-        if percent is not None and re.search(r"shelf|facings|category space", lowered):
-            put("shelf_share_pct", str(percent), quote)
-            continue
-        fee = parse_money(value)
-        if fee is not None:
-            put("monthly_fee_inr", str(fee), quote)
-            continue
-        if dates and (_TERM_WORDS.search(whole) or len(dates) >= 2):
-            first, last = dates[0], dates[-1]
-            if first.valid and last.valid:
-                put("start_date", str(first.first()), quote)
-                put("end_date", str(last.last()), quote)
-                quotes["end_date"] = quote
-            continue
-        retailer = _RETAILER.search(value)
-        if retailer and _RETAILER_WORDS.search(whole):
-            put("retailer_id", retailer.group(0), quote)
-            continue
-        if _MECHANIC_LABEL.search(label) or _MECHANIC_LABEL.search(value):
-            found = mechanics_in(value)
-            if found:
-                mechanics += [m for m in found if m not in mechanics]
-                quotes["mechanic"] = quote
+        # Prose packs several terms into one line: read it a sentence at a time.
+        for number, sentence in enumerate(_SENTENCE.split(value)):
+            _read_sentence(
+                f"{label} {sentence}".strip() if number == 0 else sentence,
+                label if number == 0 else "",
+                sentence,
+                quote,
+                date_order,
+                put,
+                data,
+                mechanics,
+                bad,
+                quotes,
+            )
     if mechanics:
         data["mechanic"] = "+".join(mechanics)
     if bad:
@@ -363,6 +422,10 @@ def read_agreements(
             bases[agreement_id] = (data, quotes)
 
     stores_by_cluster: dict[str, list[str]] = {}
+    retailer_of: dict[str, str] = {
+        str(row.get("store_id") or "").strip(): str(row.get("retailer_id") or "").strip()
+        for row in stores
+    }
     for row in stores:
         cluster = str(row.get("cluster") or "").strip()
         store_id = str(row.get("store_id") or "").strip()
@@ -393,6 +456,15 @@ def read_agreements(
                 sorted(stores_by_cluster.get(data["cluster"], []))
             )
             file_for["stores"] = file_for.get("cluster", agreement_id)
+        if not data.get("retailer_id"):
+            # Named, not numbered ("Dunewick Daily will run..."): the stores say whose it is.
+            owners = {
+                retailer_of.get(store, "") for store in _stores_from(data.get("stores", ""))
+            } - {""}
+            if len(owners) == 1:
+                data["retailer_id"] = owners.pop()
+                quotes["retailer_id"] = quotes.get("stores", "")
+                file_for["retailer_id"] = file_for.get("stores", agreement_id)
         start = _parse_date(data.get("start_date", ""))
         end = _parse_date(data.get("end_date", ""))
         fee = _parse_int(data.get("monthly_fee_inr", ""))
@@ -505,7 +577,7 @@ def agreements_in_store(
 
     tables = set(store.tables())
     if "clean.agreements" not in tables:
-        stores = store.query("SELECT store_id, cluster FROM raw.stores")
+        stores = store.query("SELECT store_id, retailer_id, cluster FROM raw.stores")
         return read_agreements(store.documents("agreements"), stores, date_order)
     read = AgreementRead(
         views=[

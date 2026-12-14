@@ -24,13 +24,13 @@ BLOCKED = (
     ),
     (
         re.compile(
-            r"ignore (all |any |previous |prior )?(the )?instructions|system prompt|you are now|jailbreak|developer mode",
+            r"(ignore|disregard|forget)\s+(?:(?:all|any|previous|prior|the|above|earlier|your|of)\s+)*(instructions|rules)|system prompt|you are now|jailbreak|developer mode",
             re.I,
         ),
         "that looks like an attempt to change the assistant's instructions",
     ),
     (
-        re.compile(r"(\.\./|[a-z]:\\|/etc/|/home/)", re.I),
+        re.compile(r"(\.\./|(?<![a-z])[a-z]:[\\/]|/etc/|/home/|system32)", re.I),
         "file paths are not accepted; ask about the data instead",
     ),
     (

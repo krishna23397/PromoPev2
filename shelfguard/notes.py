@@ -16,16 +16,44 @@ def _has_any(text: str, phrases: tuple[str, ...]) -> bool:
     return any(phrase in lowered for phrase in phrases)
 
 
+# Besides the phrase lists: a note that names the promotion next to a word of
+# absence ("floor stand missing", "no promotional price shown", "gondola end not
+# built") takes the tick away. "No" must sit right before the thing, so "no
+# parking near the display" or "no complaints, display up" do not count.
+_ABSENT = r"(?:not|no longer|missing|absent|removed|taken down|never|illa)"
+_DISPLAY_THING = r"(?:display|end[- ]?cap|gondola(?: end)?|floor stand|stand)"
+_PRICE_THING = r"(?:promo(?:tional)? price|price cut|price tags?|tpr(?: tags?)?|discount|offer price)"
+
+
+def _absent(thing: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"\b(?:no|without)\s+{thing}\b"
+        rf"|\b{thing}\b(?:\W+\w+){{0,2}}?\W+{_ABSENT}\b",
+        re.IGNORECASE,
+    )
+
+
+_DISPLAY_GONE = _absent(_DISPLAY_THING)
+_PRICE_GONE = _absent(_PRICE_THING)
+_PRICE_NORMAL = re.compile(
+    r"\b(?:normal|regular|old|full|usual)\s+(?:price|rate|mrp)\b", re.IGNORECASE
+)
+
+
 def notes_cancel_display(notes: str, ruleset: RuleSet = DEFAULT) -> bool:
-    if not ruleset.notes_cancel_checkbox:
+    if not ruleset.notes_cancel_checkbox or not notes:
         return False
-    return bool(notes) and _has_any(notes, ruleset.display_absent)
+    return _has_any(notes, ruleset.display_absent) or bool(_DISPLAY_GONE.search(notes))
 
 
 def notes_cancel_price(notes: str, ruleset: RuleSet = DEFAULT) -> bool:
-    if not ruleset.notes_cancel_checkbox:
+    if not ruleset.notes_cancel_checkbox or not notes:
         return False
-    return bool(notes) and _has_any(notes, ruleset.price_absent)
+    return (
+        _has_any(notes, ruleset.price_absent)
+        or bool(_PRICE_GONE.search(notes))
+        or bool(_PRICE_NORMAL.search(notes))
+    )
 
 
 def visit_out_of_stock(visit: object, ruleset: RuleSet = DEFAULT) -> bool:

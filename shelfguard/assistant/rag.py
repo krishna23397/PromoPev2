@@ -83,6 +83,7 @@ DOCS = (
     "docs/PROMOPE_REVIEW.md",
     "docs/SECURITY.md",
     "docs/AI_ENGINEERING.md",
+    "docs/CHECKLIST.md",
     "usecase/rules.yaml",
     "data/generator.yaml",
 )

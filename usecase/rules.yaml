@@ -78,6 +78,9 @@ findings:
   - match agreement\s+[A-Z]\d{3}\s+instead
   out_of_stock_phrases:
   - out of stock
+  - stock-out
+  - stockout
+  - stock out
   - no stock
   - shelf empty
   - stock over

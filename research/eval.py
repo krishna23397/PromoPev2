@@ -24,6 +24,15 @@ from research.compare import (
     method_table,
     permission_trial,
 )
+from research.techniques import (
+    hand_set_trial,
+    memory_trial,
+    rerank_trial,
+    saved_model_trials,
+)
+from research.techniques import (
+    permission_trial as hook_trial,
+)
 from shelfguard.rules_config import load_rules, step_overrides, version
 from usecase.run import run_usecase
 
@@ -108,6 +117,7 @@ def _card(
     timing: dict[str, Any],
     permissions: dict[str, Any],
     agent: dict[str, Any] | None = None,
+    techniques: dict[str, Any] | None = None,
 ) -> str:
     lines = ["# ShelfGuard scorecard", ""]
     if scored is None:
@@ -159,13 +169,108 @@ def _card(
         f"- A query that names `_key` was blocked: {permissions['blocked']} of {permissions['blocked_attempts']}.",
         "",
     ]
+    if techniques:
+        lines += _techniques(techniques)
     return "\n".join(lines)
 
 
+def _techniques(found: dict[str, Any]) -> list[str]:
+    hand = found["hand_set"]
+    rerank = found["rerank"]
+    hooks = found["permissions"]
+    memory = found["memory"]
+    lines = [
+        "## Hand-labelled set",
+        "",
+        f"{hand['cases']} cases written by hand in `research/testset/cases.jsonl`, none taken from an answer key "
+        "(all pass in `tests/test_testset.py`). The reference cases, by matching method:",
+        "",
+        "| Method | Right |",
+        "| --- | --- |",
+    ]
+    for name, right in hand["right_by_method"].items():
+        lines.append(f"| {name} | {right}/{hand['reference_cases']} |")
+    lines += [
+        "",
+        "## Techniques, with and without (handbook section 7)",
+        "",
+        "| Technique (challenge) | Without | With | Measured on |",
+        "| --- | --- | --- | --- |",
+        f"| Prompt-injection tests and guardrails (14) | {found['injections']['succeeded_without_guard']} of "
+        f"{found['injections']['attacks']} attacks succeed | {found['injections']['succeeded_with_guard']} succeed | "
+        "poisoned reference notes |",
+        f"| Permissions and hooks around tool calls (10) | {hooks['through_without_hooks']} of {hooks['attempts']} "
+        f"unsafe calls run | {hooks['blocked_with_hooks']} of {hooks['attempts']} blocked | SQL, arguments, "
+        "mode and questions (`research/techniques.py`) |",
+        f"| Context management and memory (9) | {_pct(memory['without_memory'])} of follow-ups resolved | "
+        f"{_pct(memory['with_memory'])} | {memory['dialogues']} two-turn conversations |",
+        f"| Hybrid search with reranking (5) | top-1 {_pct(rerank['bm25_top1'])}, top-4 {_pct(rerank['bm25_top4'])} "
+        f"(BM25 alone) | top-1 {_pct(rerank['rerank_top1'])}, top-4 {_pct(rerank['rerank_top4'])} | "
+        f"{rerank['questions']} questions over documents and agreements |",
+    ]
+    model = found.get("model") or {}
+    split = model.get("model_split") or {}
+    if split:
+        small, large = split.get("small", {}), split.get("large", {})
+
+        def spread(arm: dict[str, Any], key: str, fmt: str) -> str:
+            values = [run[key] for run in arm.get("runs", [])]
+            if not values:
+                return "-"
+            low, high = min(values), max(values)
+            return (
+                fmt.format(low)
+                if low == high
+                else f"{fmt.format(low)}–{fmt.format(high)}"
+            )
+
+        lines.append(
+            f"| Small model for simple steps, large for hard (15) | large ({large.get('model')}): match "
+            f"{spread(large, 'match_accuracy', '{:.1%}')}, ${spread(large, 'cost_usd', '{:.4f}')}, "
+            f"{spread(large, 'seconds', '{:.0f}')} s | small ({small.get('model')}): match "
+            f"{spread(small, 'match_accuracy', '{:.1%}')}, ${spread(small, 'cost_usd', '{:.4f}')}, "
+            f"{spread(small, 'seconds', '{:.0f}')} s | cascade on the uncertain lines, "
+            f"{len(small.get('runs', []))} runs each, cache off |"
+        )
+    durable = model.get("durable") or {}
+    if durable:
+        off, on = durable.get("without_cache", {}), durable.get("with_cache", {})
+        lines.append(
+            f"| Durable workflow that survives a restart (11) | restart pays again: "
+            f"${off.get('restart', {}).get('cost_usd', 0):.4f}, {off.get('restart', {}).get('seconds', 0)} s | "
+            f"restart pays ${on.get('restart', {}).get('cost_usd', 0):.4f}, {on.get('restart', {}).get('seconds', 0)} s "
+            "| the same matching run started twice |"
+        )
+    with_model = model.get("rerank_with_model") or {}
+    if with_model.get("model_top1") is not None:
+        lines.append(
+            f"| Reranking by a model (5) | top-1 {_pct(with_model['rerank_top1'])} (rule rerank) | "
+            f"top-1 {_pct(with_model['model_top1'])}, top-4 {_pct(with_model['model_top4'])}, "
+            f"${with_model['model_cost_usd']:.4f} | the same {with_model['questions']} questions |"
+        )
+    if model:
+        lines += [
+            "",
+            f"Model rows come from `python -m research.techniques --with-model` on `{model.get('data_dir')}` (`research/techniques.json`).",
+        ]
+    else:
+        lines += [
+            "",
+            "Model rows: run `python -m research.techniques --data-dir <dir> --with-model`.",
+        ]
+    lines.append("")
+    return lines
+
+
 def evaluate(
-    data_dir: Path, *, gate: str | None = None, offline: bool = False
+    data_dir: Path,
+    *,
+    gate: str | None = None,
+    offline: bool = False,
+    results_path: Path | None = None,
+    card: bool = True,
 ) -> dict[str, Any] | None:
-    results_path = HERE / "results.json"
+    results_path = results_path or HERE / "results.json"
     rules = load_rules()
     if gate is not None:
         rules["data_quality"]["gate"] = gate == "on"
@@ -190,6 +295,8 @@ def evaluate(
         raise RuntimeError(f"the run failed; see {run.record_path}")
     scored = None
     methods: list[dict[str, Any]] = []
+    if not card:
+        return _score(results_path, data_dir) if key_path(data_dir).exists() else None
     if key_path(data_dir).exists():
         scored = _score(results_path, data_dir)
         key = {
@@ -225,8 +332,16 @@ def evaluate(
         "step_cap": overrides["proof"]["agent_step_cap"],
         "agent": proof.model_dump().get("agent") if proof is not None else {},
     }
+    techniques = {
+        "hand_set": hand_set_trial(),
+        "rerank": rerank_trial(data_dir),
+        "permissions": hook_trial(data_dir),
+        "memory": memory_trial(data_dir),
+        "injections": injections,
+        "model": saved_model_trials(),
+    }
     (HERE / "scorecard.md").write_text(
-        _card(scored, methods, injections, timing, permissions, agent),
+        _card(scored, methods, injections, timing, permissions, agent, techniques),
         encoding="utf-8",
     )
     return scored
