@@ -23,7 +23,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { AssistantPanel, type AssistantEngine, type Message } from "@/components/studio/AssistantPanel";
 import { Icon } from "@/components/studio/Icon";
 import { FieldHead, SpecField } from "@/components/studio/SpecFields";
-import { IconRail } from "@/components/studio/IconRail";
+import { IconRail, railRoutes } from "@/components/studio/IconRail";
 import { Logo } from "@/components/studio/Logo";
 import { useCase as sampleUseCase } from "@/data/studio-mock";
 import { areaOf, businessAreas, industry, kindOf, kinds, type IntakeValue, type Kind } from "@/data/taxonomy";
@@ -432,7 +432,7 @@ export default function OnboardingPage() {
       <div className="onb__body" data-assistant={(assistantOpen && !narrow) || undefined} data-rail={railOpen || undefined}>
         <aside className="surface onb__rail" aria-label="Sections">
           {/* ROIzor's navigation; this is the Optimization studio. Its other places open once the use case is set up */}
-          <IconRail expanded={railOpen} onToggle={toggleRail} active="optimization" onChange={() => spec && navigate("/")} locked={!spec} />
+          <IconRail expanded={railOpen} onToggle={toggleRail} active="optimization" onChange={(id) => (railRoutes[id] ? navigate(railRoutes[id]) : spec && navigate("/"))} locked={!spec} />
         </aside>
         <main className="surface onb__main">
           <div className="onb__grid">

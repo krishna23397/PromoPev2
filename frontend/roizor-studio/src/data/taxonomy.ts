@@ -28,6 +28,9 @@ import {
   TruckIcon,
   UsersIcon,
   WalletIcon, TargetIcon,
+  ReceiptIcon,
+  ScrollTextIcon,
+  ClipboardCheckIcon,
   WarehouseIcon,
   type IconData,
 } from "@/lib/icons";
@@ -168,7 +171,14 @@ export const kindOf = (id: KindId | null | undefined) => kinds.find((k) => k.id 
 /** read · aggregate · compare · check · ai · approval · deliver */
 export type SubjectBlockType = "read" | "aggregate" | "compare" | "check" | "ai" | "approval" | "deliver";
 
-export type SubjectBlock = { id: string; name: string; type: SubjectBlockType; description: string };
+export type SubjectBlock = {
+  id: string;
+  name: string;
+  type: SubjectBlockType;
+  description: string;
+  /** A real Python block (blocks/<id>): its settings come from its manifest and usecase/rules.yaml, not a form */
+  python?: boolean;
+};
 
 export type SubjectArea = {
   id: string;
@@ -190,6 +200,8 @@ export type BusinessArea = {
 };
 
 const sb = (id: string, name: string, type: SubjectBlockType, description: string): SubjectBlock => ({ id, name, type, description });
+/** A block of the ShelfGuard pipeline: its id is the folder in blocks/ and the block usecase/usecase.yaml runs */
+const py = (id: string, name: string, type: SubjectBlockType, description: string): SubjectBlock => ({ id, name, type, description, python: true });
 
 export const industry = "Retail";
 
@@ -342,6 +354,60 @@ export const businessAreas: BusinessArea[] = [
     ],
   },
   { id: "workforce", name: "Workforce", icon: UsersIcon, approverRole: "HR business partner", subjectAreas: [] },
+  /* CPG: the manufacturer's side of trade promotions. ShelfGuard (Gradient 2026, statement 3) runs here: it checks every
+     promotion deduction a retailer takes against the signed deal and the store visits, and disputes the unearned ones */
+  {
+    id: "trade-promotions",
+    name: "Trade promotions (CPG)",
+    icon: ReceiptIcon,
+    approverRole: "Trade finance analyst",
+    breakdowns: ["retailer", "agreement", "month"],
+    subjectAreas: [
+      {
+        id: "deductions-claims",
+        name: "Deductions & claims",
+        icon: ReceiptIcon,
+        goldTables: ["deductions", "dispute_packs"],
+        kpis: ["Unearned deductions recovered", "Auto-file rate", "Valid lines filed"],
+        blocks: [
+          py("load_sources", "Load sources", "read", "Deductions, store visits and weekly sales from the data folder"),
+          py("match_deductions", "Match deduction to deal", "compare", "Codes in the note (spaces allowed), else the shops and month"),
+          py("file_disputes", "File dispute packs", "deliver", "One evidence pack per unearned line, within the auto-file limit; a dry run writes nothing"),
+          py("track_outcomes", "Track outcomes", "aggregate", "Where each line went: filed, analyst, review data or earned"),
+        ],
+      },
+      {
+        id: "promotion-agreements",
+        name: "Promotion agreements",
+        icon: ScrollTextIcon,
+        goldTables: ["agreements", "amendments"],
+        kpis: ["Deals with complete terms", "Amendments applied"],
+        blocks: [
+          py("read_agreements", "Read deals and amendments", "read", "Terms after every amendment, with the file that set each one"),
+          py("check_data_quality", "Data-quality gate", "check", "Missing terms, reversed dates, unknown shops, duplicate visits"),
+          py("build_graph", "Link the data", "aggregate", "Ties each deal to its retailer, cluster and shops"),
+        ],
+      },
+      {
+        id: "store-execution",
+        name: "Store execution",
+        icon: ClipboardCheckIcon,
+        goldTables: ["visits", "stores", "field_executives"],
+        kpis: ["Compliance rate", "Out-of-stock rate", "Visit quality"],
+        blocks: [
+          py("check_proof", "Check proof of performance", "check", "Coverage, mechanic, out of stock, fee cap, duplicates; an agent briefs the lines a person decides"),
+        ],
+      },
+      {
+        id: "sell-out",
+        name: "Sell-out",
+        icon: ChartColumnIcon,
+        goldTables: ["sales_weekly"],
+        kpis: ["Sales lift vs baseline"],
+        blocks: [py("build_kpis", "Sales lift", "aggregate", "Units per week in the deal against 8 weeks before it")],
+      },
+    ],
+  },
 ];
 
 export const areaOf = (id: string | null | undefined) => businessAreas.find((a) => a.id === id) ?? null;
@@ -384,6 +450,41 @@ export type Template = {
 const chain = (...ids: string[]) => ids.slice(1).map((id, i): [string, string] => [ids[i], id]);
 
 export const templates: Template[] = [
+  {
+    id: "shelfguard",
+    title: "ShelfGuard: dispute unearned promotion deductions",
+    description: "Checks each deduction against the deal and the store visits, files the unearned ones within the limit, and sends the rest to an analyst with a brief.",
+    kind: "decision",
+    area: "trade-promotions",
+    subjectAreas: ["deductions-claims", "promotion-agreements", "store-execution", "sell-out"],
+    /* usecase/usecase.yaml, step for step: the node's type is the Python block it runs, and the lines are the data
+       each step waits for (src/lib/pipeline.ts). Test run on this flow runs the real chain as a dry run */
+    steps: [
+      { id: "trigger", type: "trigger", column: 0, y: 40, config: { when: "On demand" }, title: "Run on the data folder" },
+      { id: "matched", type: "match_deductions", column: 1, y: 40 },
+      { id: "quality", type: "check_data_quality", column: 1, y: 260 },
+      { id: "agreements", type: "read_agreements", column: 1, y: 480 },
+      { id: "sources", type: "load_sources", column: 1, y: 700 },
+      { id: "kpis", type: "build_kpis", column: 2, y: 260 },
+      { id: "links", type: "build_graph", column: 2, y: 480 },
+      { id: "proof", type: "check_proof", column: 3, y: 40 },
+      { id: "filed", type: "file_disputes", column: 4, y: 40 },
+      { id: "outcomes", type: "track_outcomes", column: 4, y: 260 },
+    ],
+    edges: [
+      ["trigger", "matched"],
+      ["trigger", "quality"],
+      ["trigger", "agreements"],
+      ["trigger", "sources"],
+      ["agreements", "kpis"],
+      ["agreements", "links"],
+      ["matched", "proof"],
+      ["quality", "proof"],
+      ["kpis", "proof"],
+      ["proof", "filed"],
+      ["proof", "outcomes"],
+    ],
+  },
   {
     id: "weekly-margin",
     title: "Weekly gross margin report",

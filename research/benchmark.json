@@ -1,0 +1,282 @@
+{
+  "data_dir": "D:\\PromoPe\\data\\out",
+  "deductions": 600,
+  "machine": {
+    "python": "3.12.10",
+    "platform": "Windows-11",
+    "cpus": 8
+  },
+  "model": "azure:gpt-6-luna",
+  "methods": [
+    {
+      "method": "exact (literal)",
+      "match_accuracy": 0.9641,
+      "finding_accuracy": 0.8167,
+      "auto_rate": 0.7333,
+      "valid_filed": 0,
+      "passed": false,
+      "match_misses": 21,
+      "failure_modes": {
+        "code split by a space or missing hyphen": 21
+      },
+      "wall_s": 0.5035,
+      "cpu_s": 0.5,
+      "cpu_pct": 99.3,
+      "peak_mb": 0.07,
+      "decide_s": 0.0647,
+      "ms_per_line": 0.839,
+      "model_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "lines_sent_to_model": 0,
+      "ran": true
+    },
+    {
+      "method": "normalized (chosen)",
+      "match_accuracy": 1.0,
+      "finding_accuracy": 0.9833,
+      "auto_rate": 0.8667,
+      "valid_filed": 0,
+      "passed": true,
+      "match_misses": 0,
+      "failure_modes": {},
+      "wall_s": 0.496,
+      "cpu_s": 0.4844,
+      "cpu_pct": 97.7,
+      "peak_mb": 0.07,
+      "decide_s": 0.0576,
+      "ms_per_line": 0.827,
+      "model_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "lines_sent_to_model": 0,
+      "ran": true
+    },
+    {
+      "method": "normalized, guard off",
+      "match_accuracy": 1.0,
+      "finding_accuracy": 0.9833,
+      "auto_rate": 0.8667,
+      "valid_filed": 0,
+      "passed": true,
+      "match_misses": 0,
+      "failure_modes": {},
+      "wall_s": 0.4966,
+      "cpu_s": 0.4844,
+      "cpu_pct": 97.5,
+      "peak_mb": 0.07,
+      "decide_s": 0.0637,
+      "ms_per_line": 0.828,
+      "model_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "lines_sent_to_model": 0,
+      "ran": true
+    },
+    {
+      "method": "fuzzy",
+      "match_accuracy": 0.6974,
+      "finding_accuracy": 0.725,
+      "auto_rate": 0.7083,
+      "valid_filed": 124,
+      "passed": false,
+      "match_misses": 187,
+      "failure_modes": {
+        "no code in the text; stores and month decide": 154,
+        "code split by a space or missing hyphen": 26,
+        "named a code the retailer does not have, still matched": 7
+      },
+      "wall_s": 0.4638,
+      "cpu_s": 0.4688,
+      "cpu_pct": 101.1,
+      "peak_mb": 0.05,
+      "decide_s": 0.0669,
+      "ms_per_line": 0.773,
+      "model_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "lines_sent_to_model": 0,
+      "ran": true
+    },
+    {
+      "method": "llm (every line)",
+      "match_accuracy": 0.9983,
+      "finding_accuracy": 0.9833,
+      "auto_rate": 0.8667,
+      "valid_filed": 0,
+      "passed": true,
+      "match_misses": 1,
+      "failure_modes": {
+        "no code in the text; stores and month decide": 1
+      },
+      "wall_s": 426.136,
+      "cpu_s": 3.6406,
+      "cpu_pct": 0.9,
+      "peak_mb": 5.22,
+      "decide_s": 0.124,
+      "ms_per_line": 710.227,
+      "model_calls": 65,
+      "input_tokens": 114901,
+      "output_tokens": 28444,
+      "cost_usd": 0.02571,
+      "lines_sent_to_model": 600,
+      "ran": true
+    },
+    {
+      "method": "cascade (rule, then llm)",
+      "match_accuracy": 1.0,
+      "finding_accuracy": 0.9833,
+      "auto_rate": 0.8667,
+      "valid_filed": 0,
+      "passed": true,
+      "match_misses": 0,
+      "failure_modes": {},
+      "wall_s": 45.9829,
+      "cpu_s": 1.1094,
+      "cpu_pct": 2.4,
+      "peak_mb": 0.26,
+      "decide_s": 0.1387,
+      "ms_per_line": 76.638,
+      "model_calls": 8,
+      "input_tokens": 11560,
+      "output_tokens": 858,
+      "cost_usd": 0.001585,
+      "lines_sent_to_model": 15,
+      "ran": true
+    }
+  ],
+  "recovery": {
+    "llm (every line) on exact (literal) misses": {
+      "base_missed": 21,
+      "model_recovered": 21
+    },
+    "llm (every line) on fuzzy misses": {
+      "base_missed": 187,
+      "model_recovered": 186
+    },
+    "cascade (rule, then llm) on exact (literal) misses": {
+      "base_missed": 21,
+      "model_recovered": 21
+    },
+    "cascade (rule, then llm) on fuzzy misses": {
+      "base_missed": 187,
+      "model_recovered": 187
+    },
+    "normalized on exact (literal) misses": {
+      "base_missed": 21,
+      "model_recovered": 21,
+      "model_calls": 0
+    },
+    "normalized on fuzzy misses": {
+      "base_missed": 187,
+      "model_recovered": 187,
+      "model_calls": 0
+    }
+  },
+  "llm_usage": {
+    "llm (every line)": {
+      "calls": 65,
+      "input_tokens": 114901,
+      "output_tokens": 28444,
+      "cost_usd": 0.02571,
+      "seconds": 425.465,
+      "lines_sent": 600,
+      "lines_skipped_cap": 0,
+      "invalid_ids": 0,
+      "missing_lines": 0,
+      "errors": [],
+      "prompt_version": "match-v3"
+    },
+    "cascade (rule, then llm)": {
+      "calls": 8,
+      "input_tokens": 11560,
+      "output_tokens": 858,
+      "cost_usd": 0.001585,
+      "seconds": 45.116,
+      "lines_sent": 15,
+      "lines_skipped_cap": 0,
+      "invalid_ids": 0,
+      "missing_lines": 0,
+      "errors": [],
+      "prompt_version": "match-v3"
+    }
+  },
+  "judge": {
+    "ran": true,
+    "calls": 1,
+    "input_tokens": 1337,
+    "output_tokens": 87,
+    "cost_usd": 0.003544,
+    "errors": [],
+    "model": "azure:gpt-6.2-sol",
+    "prompt_version": "judge-v1"
+  },
+  "misses_folder": "D:\\PromoPe\\research\\misses",
+  "best": "normalized (chosen)",
+  "repeats": [
+    {
+      "run": 1,
+      "method": "llm (every line)",
+      "match_accuracy": 0.9983,
+      "finding_accuracy": 0.9833,
+      "wall_s": 414.3974,
+      "input_tokens": 113239,
+      "output_tokens": 27697,
+      "cost_usd": 0.025174
+    },
+    {
+      "run": 1,
+      "method": "cascade (rule, then llm)",
+      "match_accuracy": 1.0,
+      "finding_accuracy": 0.9833,
+      "wall_s": 24.889,
+      "input_tokens": 11560,
+      "output_tokens": 854,
+      "cost_usd": 0.001584
+    },
+    {
+      "run": 2,
+      "method": "llm (every line)",
+      "match_accuracy": 1.0,
+      "finding_accuracy": 0.9833,
+      "wall_s": 406.3821,
+      "input_tokens": 113239,
+      "output_tokens": 28160,
+      "cost_usd": 0.025402
+    },
+    {
+      "run": 2,
+      "method": "cascade (rule, then llm)",
+      "match_accuracy": 1.0,
+      "finding_accuracy": 0.9833,
+      "wall_s": 20.7338,
+      "input_tokens": 11560,
+      "output_tokens": 898,
+      "cost_usd": 0.001606
+    },
+    {
+      "run": 3,
+      "method": "llm (every line)",
+      "match_accuracy": 0.9983,
+      "finding_accuracy": 0.9833,
+      "wall_s": 426.136,
+      "input_tokens": 114901,
+      "output_tokens": 28444,
+      "cost_usd": 0.02571
+    },
+    {
+      "run": 3,
+      "method": "cascade (rule, then llm)",
+      "match_accuracy": 1.0,
+      "finding_accuracy": 0.9833,
+      "wall_s": 45.9829,
+      "input_tokens": 11560,
+      "output_tokens": 858,
+      "cost_usd": 0.001585
+    }
+  ]
+}

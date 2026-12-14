@@ -16,6 +16,7 @@ import {
   BellIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
+  ReceiptIcon,
   RocketIcon,
   SunIcon,
   WorkflowIcon,
@@ -37,7 +38,7 @@ import { signOut, useSession } from "@/lib/session";
 import { useTheme } from "@/lib/theme";
 import { Icon } from "./Icon";
 
-export type RailId = "playground" | "configure" | "kpis" | "optimization" | "automation" | "deployments" | "monitor";
+export type RailId = "playground" | "configure" | "kpis" | "optimization" | "automation" | "deployments" | "monitor" | "shelfguard";
 
 type RailItem = { id: RailId; icon: IconData; label: string; group: string; inStudio?: boolean };
 
@@ -50,7 +51,12 @@ export const railItems: RailItem[] = [
   { id: "automation", icon: WorkflowIcon, label: "Automation studio", group: "Build" },
   { id: "deployments", icon: RocketIcon, label: "Deployments", group: "Run & prove" },
   { id: "monitor", icon: ActivityIcon, label: "Monitor", group: "Run & prove" },
+  /* A business area's own workspace: Trade promotions (CPG), where ShelfGuard runs */
+  { id: "shelfguard", icon: ReceiptIcon, label: "ShelfGuard", group: "Business areas", inStudio: true },
 ];
+
+/** The rail's places that open on their own route, whatever page you're on */
+export const railRoutes: Partial<Record<RailId, string>> = { shelfguard: "/shelfguard" };
 
 /** One rail item: a ghost IconButton with a Tooltip, pressed while it's open */
 export function RailButton({ icon, label, active, onClick, disabled, hint }: { icon: IconData; label: string; active?: boolean; onClick?: () => void; disabled?: boolean; hint?: string }) {
@@ -154,8 +160,9 @@ function RailToggle({ open, onToggle }: { open: boolean; onToggle: () => void })
 /** `locked`: the studio's own places show but don't open yet (on the start screen, before there's a use case).
  *  `expanded`: each place with its name under its group's heading; otherwise icons only. `onToggle`: shows the toggle */
 export function IconRail({ active, onChange, locked, expanded, onToggle }: { active: RailId; onChange: (id: RailId) => void; locked?: boolean; expanded?: boolean; onToggle?: () => void }) {
-  const off = (r: RailItem) => !r.inStudio || (locked && r.id !== "optimization");
-  const hint = (r: RailItem) => (!r.inStudio ? "not in this prototype" : locked && r.id !== "optimization" ? "opens once the use case is set up" : undefined);
+  const open = (r: RailItem) => r.id === "optimization" || r.id in railRoutes;
+  const off = (r: RailItem) => !r.inStudio || (locked && !open(r));
+  const hint = (r: RailItem) => (!r.inStudio ? "not in this prototype" : locked && !open(r) ? "opens once the use case is set up" : undefined);
   if (expanded)
     return (
       <nav className="rail rail--expanded" aria-label="ROIzor">

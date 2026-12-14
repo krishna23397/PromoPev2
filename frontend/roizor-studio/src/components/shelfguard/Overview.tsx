@@ -1,0 +1,138 @@
+/*
+ * Overview: the pass test, then what the last run recovered (KPI tiles that open their list), where the money is by
+ * finding and by retailer, the run's nine steps with their time, and every case the data holds, one click from its lines.
+ */
+import { Badge } from "@/components/ui/badge";
+import { Icon } from "@/components/studio/Icon";
+import { HandCoinsIcon, InboxIcon, LayersIcon, PlayIcon, ReceiptIcon, ShieldAlertIcon, StoreIcon, CircleCheckIcon } from "@/lib/icons";
+import { navigate } from "@/lib/router";
+import { STEPS, inr, inrShort, num, pct, reasonLabel, sectionPath, useApi, type DeductionRow, type Overview } from "@/lib/shelfguard";
+import { Bars, ErrorBox, Kpi, Loading, Section, StatusIcon } from "./parts";
+
+export function OverviewView({ overview, error, retailers }: { overview: Overview | null; error: string; retailers: Record<string, string> }) {
+  const all = useApi<DeductionRow[]>("/api/deductions");
+  if (error && !overview) return <ErrorBox error={error} />;
+  if (!overview) return <Loading what="Reading the last run" />;
+  const o = overview;
+  const s = o.score;
+  const rows = all.data ?? [];
+
+  const byReason = new Map<string, number>();
+  const byRetailer = new Map<string, { filed: number; person: number }>();
+  for (const r of rows) {
+    if (r.route === "auto_filed") byReason.set(r.reason, (byReason.get(r.reason) ?? 0) + r.disputable_amount);
+    const x = byRetailer.get(r.retailer_id) ?? { filed: 0, person: 0 };
+    if (r.route === "auto_filed") x.filed += r.disputable_amount;
+    if (r.route === "analyst" || r.route === "review_data") x.person += 1;
+    byRetailer.set(r.retailer_id, x);
+  }
+  const groups = [...new Set(o.cases.map((c) => c.group).filter(Boolean))];
+  const steps = o.run?.steps ?? [];
+
+  return (
+    <>
+      {s && (
+        <div className="sg-pass" role="status" aria-label="The pass test">
+          <Badge tone={s.passed ? "success" : "danger"} dot size="md">{s.passed ? "Passes the test" : "Fails the test"}</Badge>
+          <PassItem ok={s.match_accuracy >= 0.9} label="Right deal" value={pct(s.match_accuracy)} need="90%" />
+          <PassItem ok={s.finding_accuracy >= 0.85} label="Right finding on planted lines" value={pct(s.finding_accuracy)} need="85%" />
+          <PassItem ok={s.auto_rate >= 0.6} label="Filed automatically" value={pct(s.auto_rate)} need="60%" />
+          <PassItem ok={s.valid_filed === 0} label="Earned lines filed" value={String(s.valid_filed)} need="0" />
+          <PassItem ok={s.evidence_gaps === 0} label="Filings without evidence" value={String(s.evidence_gaps)} need="0" />
+        </div>
+      )}
+      {!o.scored && <p className="small muted">This folder has no answer key, so the run isn't scored.</p>}
+
+      <div className="report__stats">
+        <Kpi icon={HandCoinsIcon} label="Filed automatically" value={inrShort(o.filed_inr)} note={`${num(o.filed)} unearned lines, each with its evidence pack`} onClick={() => navigate(sectionPath("disputes"))} />
+        <Kpi icon={InboxIcon} label="Needs a person" value={num(o.analyst)} note={`${inrShort(o.analyst_inr)} taken · over the limit, no deal or too few visits`} onClick={() => navigate(sectionPath("analyst"))} />
+        <Kpi icon={ShieldAlertIcon} label="Review data" value={num(o.review_data)} note={o.config.data_quality_gate ? "held by the data-quality gate" : "gate is off: nothing held"} onClick={() => navigate(sectionPath("review-data"))} />
+        <Kpi icon={CircleCheckIcon} label="Earned, left alone" value={num(o.valid)} note={`${inrShort(o.valid_inr)} rightly taken by retailers`} onClick={() => navigate(`${sectionPath("deductions")}?case=valid`)} />
+      </div>
+
+      <div className="sg-grid sg-grid--2">
+        <Section title="Disputed, by finding" icon={ReceiptIcon} aside={<span className="small muted">{inr(o.filed_inr)}</span>}>
+          {all.error ? (
+            <ErrorBox error={all.error} />
+          ) : (
+            <Bars
+              label="Disputed amount by finding"
+              items={[...byReason.entries()].sort((a, b) => b[1] - a[1]).map(([reason, v]) => ({ label: reasonLabel(reason), value: v, display: inrShort(v), onClick: () => navigate(`${sectionPath("disputes")}?case=filed_${reason}`) }))}
+            />
+          )}
+        </Section>
+        <Section title="By retailer" icon={StoreIcon} aside={<span className="small muted">disputed · lines for a person</span>}>
+          <Bars
+            label="Disputed amount by retailer"
+            items={[...byRetailer.entries()]
+              .sort((a, b) => b[1].filed - a[1].filed)
+              .map(([id, v]) => ({ label: retailers[id] ? `${retailers[id]} (${id})` : id, value: v.filed, display: `${inrShort(v.filed)} · ${v.person}`, hint: `${v.person} lines need a person` }))}
+          />
+        </Section>
+      </div>
+
+      <div className="sg-grid sg-grid--wide">
+        <Section
+          title="Last run"
+          icon={PlayIcon}
+          aside={o.run && <span className="small muted">{`${o.run.model} · ${o.run.model_calls} model calls · $${o.run.cost_usd.toFixed(4)}`}</span>}
+        >
+          {steps.length ? (
+            <ol className="sg-steps">
+              {STEPS.map((st, i) => {
+                const got = steps.find((x) => x.step_id === st.id);
+                return (
+                  <li key={st.id} className="sg-step" data-state={got?.status === "ok" ? "done" : got ? "failed" : undefined}>
+                    <span className="sg-step__n">
+                      <StatusIcon status={got?.status ?? "skip"} />
+                      {i + 1}
+                    </span>
+                    <span className="sg-step__name">{st.name}</span>
+                    <span className="small muted">{got ? `${got.seconds.toFixed(2)} s` : "not run"}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          ) : (
+            <p className="muted small" style={{ margin: 0 }}>
+              {`The figures are from the results written ${(o as Overview & { results_at?: string }).results_at ?? "earlier"}. Press Run again to watch each of the nine blocks run.`}
+            </p>
+          )}
+          <p className="small muted" style={{ margin: 0 }}>
+            {`${num(o.deductions)} deductions · ${num(o.visits)} visits · ${num(o.sales)} weekly sales rows · ${num(o.agreements)} agreement files · auto-file limit ${inr(o.limit)} · ${o.config.method === "agent" ? "rules + agent brief" : "rules only"} · ${o.config.match_method} matching`}
+          </p>
+        </Section>
+        <Section title="Cases in this data" icon={LayersIcon}>
+          {groups
+            .filter((g) => !["Filed automatically", "Needs a person", "Left alone"].includes(g))
+            .map((g) => (
+              <div key={g} style={{ display: "grid", gap: 6 }}>
+                <span className="sg-h3">{g}</span>
+                <div className="sg-chips">
+                  {o.cases
+                    .filter((c) => c.group === g)
+                    .map((c) => (
+                      <button key={c.key} type="button" className="sg-chip-btn" disabled={!c.count} onClick={() => navigate(`${sectionPath("deductions")}?case=${encodeURIComponent(c.key)}`)}>
+                        <Badge tone={c.key === "missed" && c.count ? "danger" : c.count ? "purple" : "neutral"}>{`${c.title} · ${c.count}`}</Badge>
+                      </button>
+                    ))}
+                </div>
+              </div>
+            ))}
+        </Section>
+      </div>
+    </>
+  );
+}
+
+function PassItem({ ok, label, value, need }: { ok: boolean; label: string; value: string; need: string }) {
+  return (
+    <span className="sg-pass__item">
+      <span className={ok ? "runs__ok" : "runs__err"}>
+        <Icon icon={ok ? CircleCheckIcon : ShieldAlertIcon} size={15} />
+      </span>
+      {label} <b>{value}</b>
+      <span className="muted small">{`need ${need}`}</span>
+    </span>
+  );
+}

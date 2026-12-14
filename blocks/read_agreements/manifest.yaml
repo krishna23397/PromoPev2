@@ -12,6 +12,8 @@ inputs: []
 outputs:
   - name: agreements
     type: int
+  - name: incomplete
+    type: int
   - name: summary
     type: str
 data_needed:
@@ -19,7 +21,14 @@ data_needed:
   - raw.stores
 writes:
   - clean.agreements
+  - clean.incomplete_agreements
 needs_approval: false
-settings: {}
+settings:
+  model_reads_gaps:
+    default: true
+    description: With a model, ask it to point at the lines stating terms the rules could not read, only for agreements left incomplete. Values are still read by the rule parsers.
+  date_order:
+    default: DMY
+    description: How a slash date is read, DMY (16/10/2025) or MDY (10/16/2025). Impossible dates are reported, never guessed.
 use_case_types:
   - process_automation

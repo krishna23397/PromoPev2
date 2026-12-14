@@ -75,7 +75,7 @@
     .rail button:disabled { opacity: 0.45; cursor: default; }
     .rail button.missed small { color: var(--danger-fg); font-weight: 700; }
     .work { min-height: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
-    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 12px; }
     .stats button { text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; box-shadow: var(--card-lift); }
     .stats button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--brand), var(--card-lift); background: var(--brand-fill); }
     .stat__value { display: block; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -106,6 +106,7 @@
     .auto_filed { color: var(--ok-fg); background: var(--ok-bg); }
     .analyst { color: var(--gold-fg); background: var(--gold-bg); }
     .none { color: var(--neutral-fg); background: var(--neutral-bg); }
+    .review_data { color: var(--danger-fg); background: var(--danger-bg); }
     .chip.miss { color: var(--danger-fg); background: var(--danger-bg); }
     .pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
     .pager button { height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid #e4e1e9; background: #fff; cursor: pointer; }
@@ -115,7 +116,7 @@
     /* run overlay */
     .runbox { position: absolute; inset: 0; background: rgba(255,255,255,0.94); display: none; padding: 20px; overflow: auto; }
     .runbox.on { display: block; }
-    .steps { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin: 12px 0; }
+    .steps { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; margin: 12px 0; }
     .steps div { border-radius: 8px; padding: 8px; font-size: 11px; background: var(--neutral-bg); color: var(--neutral-fg); text-align: center; }
     .steps div.done { background: var(--ok-bg); color: var(--ok-fg); font-weight: 600; }
     .steps div.now { background: var(--brand-fill); color: var(--brand); font-weight: 600; }
@@ -169,6 +170,41 @@
     .radio label { color: var(--ink); display: flex; gap: 6px; align-items: center; }
     .err { color: var(--danger-fg); font-size: 13px; }
 
+    .brief { padding: 10px 12px; border-radius: 10px; background: var(--brand-fill); font-size: 13px; line-height: 1.5; }
+    .flag { padding: 8px 10px; border-radius: 8px; font-size: 13px; margin-top: 6px; }
+    .flag.dq { background: var(--danger-bg); color: var(--danger-fg); }
+    .flag.sig { background: var(--gold-bg); color: var(--gold-fg); }
+
+    /* chat drawer */
+    dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(620px, 100vw); border-radius: 14px 0 0 14px; }
+    dialog.drawer[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+    .chat-head { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+    .chat-head h2 { font-size: 15px; flex: 1; }
+    .suggest { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+    .suggest button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+    .suggest button:hover { border-color: var(--brand); color: var(--brand); }
+    .convo { overflow: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; background: var(--page-bg); }
+    .msg { max-width: 100%; }
+    .msg.q { align-self: flex-end; background: var(--brand); color: #fff; padding: 8px 12px; border-radius: 12px 12px 2px 12px; max-width: 85%; }
+    .msg.a { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: var(--card-lift); }
+    .msg.a h4 { margin: 0 0 6px; font-size: 13px; }
+    .msg.a p { margin: 0 0 8px; line-height: 1.5; font-size: 13px; }
+    .msg.a.refused { border-color: #f5c2c2; background: var(--danger-bg); }
+    .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+    .chips span { font-size: 11px; border-radius: 999px; padding: 1px 8px; background: var(--neutral-bg); color: var(--neutral-fg); }
+    .chips span.tool { background: var(--rail-bg); color: var(--brand); }
+    .chips span.cite { background: var(--ok-bg); color: var(--ok-fg); }
+    .chat-form { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); align-items: center; }
+    .chat-form input[type=text] { flex: 1; }
+    .tablewrap { max-height: 220px; overflow: auto; margin-top: 6px; }
+    table.mini th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: #fff; }
+    svg.chart { width: 100%; height: 190px; display: block; margin: 4px 0; }
+    svg.chart text { font-size: 9px; fill: var(--muted); }
+    .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
+    .tiles div { border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+    .tiles b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+    .sev-error { color: var(--danger-fg); font-weight: 600; } .sev-warn { color: var(--gold-fg); font-weight: 600; } .sev-info { color: var(--muted); }
+
     @media (max-width: 1100px) {
       .frame { grid-template-columns: minmax(0, 1fr); overflow: auto; }
       .dock { grid-template-columns: minmax(0, 1fr); }
@@ -188,6 +224,10 @@
       <div class="usecase"><strong>ShelfGuard</strong><span class="chip none">Statement 3 · PromoPe</span></div>
       <div class="header-end">
         <p id="status" class="muted small">Loading the ledger…</p>
+        <button class="btn" id="open-quality" type="button">Data quality</button>
+        <button class="btn" id="open-metrics" type="button">AI metrics</button>
+        <button class="btn" id="open-tech" type="button">Techniques</button>
+        <button class="btn" id="open-chat" type="button">Ask PromoPe</button>
         <button class="btn" id="open-settings" type="button">Settings</button>
         <button class="btn primary" id="run" type="button">Run</button>
       </div>
@@ -219,17 +259,6 @@
               <button id="next" type="button">Next</button>
             </div>
           </section>
-          <section class="ask" id="ask">
-            <div class="modes">
-              <button type="button" id="mode-ask" aria-pressed="true">Ask PromoPe</button>
-              <button type="button" id="mode-inspect" aria-pressed="false">Inspect PromoPe</button>
-            </div>
-            <form id="askform">
-              <input id="question" placeholder="Top stores where compliance is not met" />
-              <button class="btn primary" type="submit">Ask</button>
-            </form>
-            <div id="answer" class="muted small">Business questions go to Ask PromoPe. How the solution is built goes to Inspect PromoPe.</div>
-          </section>
         </div>
       </div>
       <aside class="detail" id="detail"><div class="detail__body"><p class="muted">Loading a deduction…</p></div></aside>
@@ -260,6 +289,8 @@
               <option value="normalized">normalized: codes with any separator (chosen)</option>
               <option value="literal">literal: only exact PC-1234 / A001 tokens</option>
               <option value="fuzzy">fuzzy: word overlap with the deal text</option>
+              <option value="cascade">cascade: rule first, the model only on unsure lines (needs model)</option>
+              <option value="llm">llm: the model reads every line (benchmark; needs model)</option>
             </select></div>
           <div class="field"><label for="guard_references">Injection guard</label>
             <label style="color:var(--ink)"><input id="guard_references" name="guard_references" type="checkbox" /> Drop note sentences that try to steer the match</label></div>
@@ -268,11 +299,14 @@
           <legend>Filing</legend>
           <div class="field"><label for="auto_file_limit_inr">Auto-file limit (₹)</label><input id="auto_file_limit_inr" name="auto_file_limit_inr" type="number" min="0" step="1000" placeholder="from meta.json" />
             <p class="hint" id="limit-hint">Leave empty to use the statement's limit from meta.json. Larger disputes go to a person.</p></div>
+          <div class="field"><label for="data_quality_gate">Data-quality gate</label>
+            <label style="color:var(--ink)"><input id="data_quality_gate" name="data_quality_gate" type="checkbox" /> Hold lines that rest on bad data for REVIEW DATA</label>
+            <p class="hint">Off (default) allows every row and highlights the issues. Rules for the gate are in usecase/rules.yaml.</p></div>
         </fieldset>
         <fieldset>
           <legend>Proof check</legend>
           <div class="field"><label for="method">Method</label>
-            <select id="method" name="method"><option value="agent">agent: rules decide, agent rechecks a few</option><option value="rules">rules only</option></select></div>
+            <select id="method" name="method"><option value="agent">agent: rules decide, agent investigates lines for a person</option><option value="rules">rules only</option></select></div>
           <div class="field"><label for="agent_case_cap">Agent case cap</label><input id="agent_case_cap" name="agent_case_cap" type="number" min="0" max="100" /></div>
           <div class="field"><label for="agent_step_cap">Agent step cap</label><input id="agent_step_cap" name="agent_step_cap" type="number" min="1" max="100" /></div>
           <div class="field"><label for="use_model">Model</label>
@@ -288,19 +322,57 @@
     </form>
   </dialog>
 
+  <dialog id="chat" class="drawer">
+    <div class="chat-head">
+      <div class="modes">
+        <button type="button" id="mode-ask" aria-pressed="true">Ask PromoPe</button>
+        <button type="button" id="mode-inspect" aria-pressed="false">Inspect PromoPe</button>
+      </div>
+      <h2></h2>
+      <label class="small muted" id="chat-model-wrap"><input type="checkbox" id="chat-model" /> model</label>
+      <button class="btn" type="button" id="chat-new">New chat</button>
+      <button class="btn" type="button" id="chat-close">Close</button>
+    </div>
+    <div class="suggest" id="suggest"></div>
+    <div class="convo" id="convo"><p class="muted small">Ask PromoPe answers business questions from the data. Inspect PromoPe explains how the solution is built. Every answer shows the tools it called and where its numbers come from.</p></div>
+    <form class="chat-form" id="askform">
+      <input type="text" id="question" placeholder="Top stores where compliance is not met" autocomplete="off" />
+      <button class="btn primary" type="submit">Ask</button>
+    </form>
+  </dialog>
+
+  <dialog id="quality">
+    <div class="dlg-head"><h2 style="font-size:16px">Data quality</h2><button class="btn" type="button" data-close>Close</button></div>
+    <div class="dlg-body" id="quality-body"><p class="muted">Loading…</p></div>
+    <div class="dlg-foot">
+      <span class="small muted" id="gate-state"></span>
+      <span style="display:flex;gap:8px"><button class="btn" type="button" id="run-nogate">Run without the gate</button><button class="btn primary" type="button" id="run-gate">Run with the gate</button></span>
+    </div>
+  </dialog>
+
+  <dialog id="metrics">
+    <div class="dlg-head"><h2 style="font-size:16px">AI metrics</h2><button class="btn" type="button" data-close>Close</button></div>
+    <div class="dlg-body" id="metrics-body"><p class="muted">Loading…</p></div>
+  </dialog>
+
+  <dialog id="tech">
+    <div class="dlg-head"><h2 style="font-size:16px">Which technique is best</h2><button class="btn" type="button" data-close>Close</button></div>
+    <div class="dlg-body" id="tech-body"><p class="muted">Loading…</p></div>
+  </dialog>
+
   <script>
     const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const money = (n) => "₹" + new Intl.NumberFormat("en-IN").format(n || 0);
     const pct = (v) => (v * 100).toFixed(1) + "%";
-    const where = { auto_filed: "Filed", analyst: "Needs a person", none: "Left alone" };
+    const where = { auto_filed: "Filed", analyst: "Needs a person", none: "Left alone", review_data: "REVIEW DATA" };
     const happened = {
       wrong_stores: "Wrong shop", duplicate: "Charged twice", outside_dates: "Outside the dates",
       below_compliance: "Offer not kept", over_fee: "Took too much", insufficient_evidence: "Too few visits",
       no_agreement: "No such deal", valid: "Earned",
     };
     const sourceName = { agreements: "Agreement", visits: "Visit", deductions: "Earlier line" };
-    const STEP_IDS = ["sources", "agreements", "links", "kpis", "matched", "proof", "filed", "outcomes"];
-    const STEP_NAMES = ["Load", "Read deals", "Graph", "KPIs", "Match", "Check proof", "File", "Track"];
+    const STEP_IDS = ["sources", "agreements", "quality", "links", "kpis", "matched", "proof", "filed", "outcomes"];
+    const STEP_NAMES = ["Load", "Read deals", "Data quality", "Graph", "KPIs", "Match", "Check proof", "File", "Track"];
     const pageSize = 14;
     let selected = null, activeCase = "", activeRoute = "", requestId = 0, searchTimer = null;
     let watching = false, pageRows = [], page = 0, config = null, defaults = null, provider = "";
@@ -354,6 +426,7 @@
         ["analyst", data.analyst, "Needs a person", money(data.analyst_inr) + " taken"],
         ["none", data.valid, "Earned, left alone", money(data.valid_inr) + " taken"],
       ];
+      if (data.review_data) cards.splice(2, 0, ["review_data", data.review_data, "REVIEW DATA", "held by the data-quality gate"]);
       document.getElementById("counts").innerHTML = cards.map(([route, count, title, sub]) =>
         `<button type="button" data-route="${route}" aria-pressed="${activeRoute === route}"><b class="stat__value">${count}</b><span class="muted small">${title}</span><div class="small">${sub}</div></button>`
       ).join("");
@@ -428,7 +501,10 @@
       const marks = { pass: "✓", fail: "✗", partial: "!", skip: "–" };
       const checks = (row.checks || []).map((c, i) =>
         `<li class="${c.status}"><span class="mark ${c.status}">${marks[c.status]}</span><div><b>${i + 1}. ${esc(c.title)}</b><br />${esc(c.detail)}</div></li>`).join("");
-      const routeClass = row.route === "auto_filed" ? "auto_filed" : row.route === "analyst" ? "analyst" : "none";
+      const routeClass = ["auto_filed", "analyst", "review_data"].includes(row.route) ? row.route : "none";
+      const extra = `${row.analyst_brief ? `<h3 class="section">Analyst brief</h3><div class="brief">${esc(row.analyst_brief)}</div>` : ""}
+        ${row.data_quality ? `<div class="flag dq"><b>Data quality:</b> ${esc(row.data_quality)}</div>` : ""}
+        ${(row.signals || []).map((sig) => `<div class="flag sig">${esc(sig)}</div>`).join("")}`;
       const terms = (row.terms || []).map((t) => {
         const ch = (k) => t.changed && t.changed[k] ? ` <span class="changed">(changed by ${esc(t.changed[k])})</span>` : "";
         return `<div class="term"><h4>${esc(t.agreement_id)} · ${esc(t.promo_code)} <span class="muted small">${esc(t.files.join(", "))}</span></h4>
@@ -450,13 +526,14 @@
         <div class="detail__body">
           ${missBox(row.miss)}
           <p class="story">${esc(row.story)}</p>
-          <div class="routebox ${routeClass}">${esc(row.route_text || "")}</div>
+          <div class="routebox ${routeClass}">${esc(row.route === "review_data" ? "Held for REVIEW DATA: the data-quality gate is on and this line rests on data with an issue. Fix the data, then run again." : (row.route_text || ""))}</div>
+          ${extra}
           <dl>
             <dt>Taken</dt><dd>${money(row.amount)} on ${esc(row.date)} · invoice ${esc(row.invoice_id)}</dd>
             <dt>Dispute</dt><dd>${money(row.disputable_amount)}</dd>
             <dt>Period</dt><dd>${esc(row.period_start)} to ${esc(row.period_end)}</dd>
             <dt>Shops cited</dt><dd>${esc(row.stores_cited || "—")}${(row.unknown_shops || []).length ? ` <span class="no">(${esc(row.unknown_shops.join(", "))} not in stores.csv)</span>` : ""}</dd>
-            <dt>Sales</dt><dd>${new Intl.NumberFormat("en-IN").format(row.sales_units || 0)} units in those shops that period. Recorded only; sales never decide a finding.</dd>
+            <dt>Sales</dt><dd>${new Intl.NumberFormat("en-IN").format(row.sales_units || 0)} units in those shops that period.${row.sales_context ? " Lift: " + esc(row.sales_context) + "." : ""} Supporting only; sales never decide a finding.</dd>
           </dl>
           <h3 class="section">Retailer's note</h3>
           <div class="note">${esc(row.reference_text)}</div>
@@ -492,6 +569,7 @@
       document.getElementById("method").value = c.method;
       document.getElementById("agent_case_cap").value = c.agent_case_cap;
       document.getElementById("agent_step_cap").value = c.agent_step_cap;
+      document.getElementById("data_quality_gate").checked = !!c.data_quality_gate;
       const um = document.getElementById("use_model");
       um.checked = !!c.use_model && !!provider;
       um.disabled = !provider;
@@ -511,6 +589,7 @@
         agent_case_cap: Number(document.getElementById("agent_case_cap").value),
         agent_step_cap: Number(document.getElementById("agent_step_cap").value),
         use_model: document.getElementById("use_model").checked,
+        data_quality_gate: document.getElementById("data_quality_gate").checked,
       };
     }
     function syncSource() {
@@ -533,6 +612,7 @@
     async function loadConfig() {
       const data = await (await fetch("/api/config", { cache: "no-store" })).json();
       defaults = data.defaults; provider = data.model_provider; config = { ...data.current };
+      document.getElementById("chat-model-wrap").style.display = provider ? "" : "none";
       document.getElementById("seed-hint").textContent = `Writes a fresh dataset with an answer key into ${data.demo_data}, then runs on it.`;
     }
 
@@ -554,7 +634,7 @@
         : job.state === "running" ? "Deciding every line…" : job.state === "error" ? "The run failed: " + (job.error || "") : "";
       document.getElementById("runlog").textContent = (job.log || []).join("\n");
       paintSteps(job.log || [], job.state === "error");
-      if (running) document.getElementById("status").textContent = job.state === "generating" ? "Writing a new dataset…" : "Running the 8 blocks…";
+      if (running) document.getElementById("status").textContent = job.state === "generating" ? "Writing a new dataset…" : "Running the 9 blocks…";
       if (job.state === "error") document.getElementById("status").textContent = job.error || "The run failed.";
       document.getElementById("run").disabled = running;
       document.getElementById("cfgrun").disabled = running;
@@ -584,8 +664,106 @@
       if (job.state === "error") watching = false;
     }
 
-    // ---- ask ----
+    // ---- panels ----
+    document.querySelectorAll("dialog [data-close]").forEach((b) => b.onclick = () => b.closest("dialog").close());
+    const fmt = (v) => typeof v === "number" ? new Intl.NumberFormat("en-IN").format(v) : esc(v);
+    function table(rows, limit = 50) {
+      if (!rows || !rows.length) return "";
+      const keys = Object.keys(rows[0]);
+      return `<div class="tablewrap"><table class="mini"><tr>${keys.map((k) => `<th>${esc(k.replace(/_/g, " "))}</th>`).join("")}</tr>${rows.slice(0, limit).map((r) => `<tr>${keys.map((k) => `<td>${typeof r[k] === "object" && r[k] !== null ? esc(JSON.stringify(r[k])) : fmt(r[k])}</td>`).join("")}</tr>`).join("")}</table></div>`;
+    }
+    function chart(spec, rows) {
+      if (!spec || !rows || !rows.length) return "";
+      const W = 560, H = 190, L = 44, B = 34, T = 8;
+      const num = (v) => Number(v) || 0;
+      if (spec.type === "scatter") {
+        const xs = rows.map((r) => num(r[spec.x])), ys = rows.map((r) => num(r[spec.y]));
+        const mx = Math.max(1, ...xs), my = Math.max(1, ...ys);
+        const pts = rows.map((r, i) => `<circle cx="${L + xs[i] / mx * (W - L - 10)}" cy="${H - B - ys[i] / my * (H - B - T)}" r="3.5" fill="#5c0099" fill-opacity="0.55"><title>${esc(r[spec.id] || "")}: ${xs[i]} ${spec.x}, ${ys[i]} ${spec.y}</title></circle>`).join("");
+        return `<svg class="chart" viewBox="0 0 ${W} ${H}"><line x1="${L}" y1="${H - B}" x2="${W}" y2="${H - B}" stroke="#ddd"/><line x1="${L}" y1="${T}" x2="${L}" y2="${H - B}" stroke="#ddd"/>${pts}<text x="${W / 2}" y="${H - 8}" text-anchor="middle">${esc(spec.x)} →</text><text x="10" y="${H / 2}" transform="rotate(-90 10 ${H / 2})" text-anchor="middle">${esc(spec.y)} →</text><text x="${L - 4}" y="${T + 8}" text-anchor="end">${fmt(my)}</text><text x="${W - 4}" y="${H - B + 12}" text-anchor="end">${fmt(mx)}</text></svg>`;
+      }
+      const data = rows.slice(0, 14).filter((r) => r[spec.y] !== undefined && r[spec.y] !== null && !isNaN(Number(r[spec.y])));
+      if (!data.length) return "";
+      const max = Math.max(1e-9, ...data.map((r) => num(r[spec.y])));
+      const bw = (W - L) / data.length;
+      const bars = data.map((r, i) => {
+        const h = num(r[spec.y]) / max * (H - B - T - 10);
+        return `<rect x="${L + i * bw + 3}" y="${H - B - h}" width="${Math.max(2, bw - 6)}" height="${h}" rx="3" fill="#5c0099"><title>${esc(r[spec.x])}: ${fmt(r[spec.y])}</title></rect>
+          <text x="${L + i * bw + bw / 2}" y="${H - B + 12}" text-anchor="middle">${esc(String(r[spec.x]).slice(0, 11))}</text>
+          <text x="${L + i * bw + bw / 2}" y="${H - B - h - 3}" text-anchor="middle">${fmt(r[spec.y])}</text>`;
+      }).join("");
+      return `<svg class="chart" viewBox="0 0 ${W} ${H}"><line x1="${L}" y1="${H - B}" x2="${W}" y2="${H - B}" stroke="#ddd"/>${bars}<text x="4" y="${T + 4}">${esc(spec.label || spec.y)}</text></svg>`;
+    }
+
+    async function openQuality() {
+      const dlg = document.getElementById("quality"); dlg.showModal();
+      const body = document.getElementById("quality-body");
+      const res = await fetch("/api/quality", { cache: "no-store" });
+      const q = await res.json();
+      if (!res.ok) { body.innerHTML = `<p class="err">${esc(q.error || "Could not read the data.")}</p>`; return; }
+      document.getElementById("gate-state").textContent = `Gate is ${q.gate.toUpperCase()} in usecase/rules.yaml.`;
+      const files = {};
+      q.issues.forEach((i) => { const f = i.file.split("/")[0]; files[f] = (files[f] || 0) + 1; });
+      body.innerHTML = `<p class="small">${esc(q.note)}</p><div class="tiles">${["agreements", "visits.csv", "sales_weekly.csv", "deductions.csv"].map((f) => `<div><b>${files[f] || 0}</b><span class="small muted">${esc(f)}</span></div>`).join("")}</div>
+        <h3 class="section">Issues by kind, worst first, with the real-world impact</h3>
+        ${table(q.summary.map((r) => ({ file: r.file, kind: r.kind, severity: r.severity, count: r.count, impact: r.impact })))}
+        <h3 class="section">Every issue (file, line, detail)</h3>
+        ${table(q.issues.map((i) => ({ severity: i.severity, file: i.file, line: i.line ?? "", id: i.id, detail: i.detail })), 400)}`;
+      body.querySelectorAll("td").forEach((td) => { if (["error", "warn", "info"].includes(td.textContent)) td.className = "sev-" + td.textContent; });
+    }
+    async function runWithGate(on) {
+      document.getElementById("quality").close();
+      const base = { ...(config && Object.keys(config).length ? config : defaults) };
+      if (!base.source) Object.assign(base, defaults);
+      await startRun({ ...base, data_quality_gate: on });
+    }
+    document.getElementById("open-quality").onclick = openQuality;
+    document.getElementById("run-gate").onclick = () => runWithGate(true);
+    document.getElementById("run-nogate").onclick = () => runWithGate(false);
+
+    async function openMetrics() {
+      const dlg = document.getElementById("metrics"); dlg.showModal();
+      const m = await (await fetch("/api/metrics", { cache: "no-store" })).json();
+      const body = document.getElementById("metrics-body");
+      if (!m.questions) { body.innerHTML = `<p class="muted">No questions yet. Ask PromoPe something first.</p>`; return; }
+      const tiles = [["answers", m.questions], ["p50 latency", m.latency_ms.p50 + " ms"], ["p95 latency", m.latency_ms.p95 + " ms"], ["cache hit rate", Math.round(m.cache_hit_rate * 100) + "%"],
+        ["model calls", m.model_calls], ["tokens in / out", m.input_tokens + " / " + m.output_tokens], ["cost", "$" + m.cost_usd], ["refused / ungrounded", m.refused + " / " + m.ungrounded]];
+      body.innerHTML = `<div class="tiles">${tiles.map(([k, v]) => `<div><b>${esc(v)}</b><span class="small muted">${esc(k)}</span></div>`).join("")}</div>
+        <p class="small muted">Planner: ${esc(Object.entries(m.planners).map(([k, v]) => `${k} ${v}`).join(", "))} · modes: ${esc(Object.entries(m.by_mode).map(([k, v]) => `${k} ${v}`).join(", "))} · guard events ${m.guard_events}</p>
+        <h3 class="section">Tool calls</h3>${chart({ type: "bar", x: "tool", y: "calls", label: "calls" }, Object.entries(m.tools).map(([tool, calls]) => ({ tool, calls })))}
+        <h3 class="section">Recent answers</h3>${table(m.recent)}`;
+    }
+    document.getElementById("open-metrics").onclick = openMetrics;
+
+    async function openTech() {
+      const dlg = document.getElementById("tech"); dlg.showModal();
+      const b = await (await fetch("/api/benchmark", { cache: "no-store" })).json();
+      const body = document.getElementById("tech-body");
+      if (!b.methods) { body.innerHTML = `<p class="muted">No benchmark yet. Run: python -m research.benchmark --data-dir data/out</p>`; return; }
+      const rows = b.methods.map((r) => r.ran ? { method: r.method, match: pct(r.match_accuracy), finding: pct(r.finding_accuracy), valid_filed: r.valid_filed, pass: r.passed ? "yes" : "no", wall_s: r.wall_s, cpu_s: r.cpu_s, peak_mb: r.peak_mb, model_calls: r.model_calls, cost_usd: r.cost_usd } : { method: r.method, match: "not run", finding: r.why });
+      const modes = b.methods.filter((r) => r.ran && Object.keys(r.failure_modes || {}).length).map((r) => `<li><b>${esc(r.method)}</b>: ${esc(Object.entries(r.failure_modes).map(([k, v]) => `${k} (${v})`).join(", "))}</li>`).join("");
+      body.innerHTML = `<p>Best: <b>${esc(b.best)}</b>. Model: ${esc(b.model || "none configured")}.</p>${table(rows)}
+        ${chart({ type: "bar", x: "method", y: "match_accuracy", label: "match accuracy" }, b.methods.filter((r) => r.ran))}
+        <h3 class="section">How each method fails</h3><ul class="small">${modes || "<li>No misses.</li>"}</ul>
+        <p class="small muted">Every miss is in research/misses/&lt;method&gt;.jsonl with its deductions.csv line, the reference text and the agreement files.</p>`;
+    }
+    document.getElementById("open-tech").onclick = openTech;
+
+    // ---- Ask PromoPe / Inspect PromoPe ----
     let askMode = "ask";
+    let session = localStorage.getItem("promope-session") || Math.random().toString(36).slice(2, 10);
+    localStorage.setItem("promope-session", session);
+    const SUGGEST = {
+      ask: ["Top stores where compliance is not met", "Retailers which have partial dispute amount", "Plot sales vs store visits", "Shops having more out of stock", "Retailers and their top stores with less compliance", "Which field executive has the best store visit", "What needs a person?", "Dispute summary"],
+      inspect: ["In what rules is this solution running?", "Which amendments don't have all the mandatory fields?", "How is data quality looking for this data?", "What is the model cost?", "Which is the best technique?", "How is weekly sales data used?", "Is all the data connected correctly?", "Where is it agentic, and why not plain Python?", "What are the security policies?", "set data_quality.gate true"],
+    };
+    const chatDlg = document.getElementById("chat");
+    document.getElementById("open-chat").onclick = () => { chatDlg.showModal(); document.getElementById("question").focus(); };
+    document.getElementById("chat-close").onclick = () => chatDlg.close();
+    document.getElementById("chat-new").onclick = () => {
+      session = Math.random().toString(36).slice(2, 10); localStorage.setItem("promope-session", session);
+      document.getElementById("convo").innerHTML = '<p class="muted small">New conversation.</p>';
+    };
     document.getElementById("mode-ask").onclick = () => setMode("ask");
     document.getElementById("mode-inspect").onclick = () => setMode("inspect");
     function setMode(mode) {
@@ -593,22 +771,38 @@
       document.getElementById("mode-ask").setAttribute("aria-pressed", mode === "ask");
       document.getElementById("mode-inspect").setAttribute("aria-pressed", mode === "inspect");
       document.getElementById("question").placeholder = mode === "ask" ? "Top stores where compliance is not met" : "How is data quality looking";
+      document.getElementById("suggest").innerHTML = SUGGEST[mode].map((q) => `<button type="button">${esc(q)}</button>`).join("");
+      document.querySelectorAll("#suggest button").forEach((b) => b.onclick = () => ask(b.textContent));
     }
-    document.getElementById("askform").addEventListener("submit", async (event) => {
+    async function ask(question) {
+      if (!question) return;
+      const convo = document.getElementById("convo");
+      convo.insertAdjacentHTML("beforeend", `<div class="msg q">${esc(question)}</div>`);
+      const holder = document.createElement("div"); holder.className = "msg a"; holder.innerHTML = '<p class="muted">Looking…</p>';
+      convo.appendChild(holder); convo.scrollTop = convo.scrollHeight;
+      const useModel = document.getElementById("chat-model").checked;
+      let d, ok = false;
+      try {
+        const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: askMode, question, session, use_model: useModel }) });
+        d = await res.json(); ok = res.ok;
+      } catch (err) { d = { error: String(err) }; }
+      if (!ok) { holder.classList.add("refused"); holder.innerHTML = `<p>${esc(d.error || "Something went wrong.")}</p>`; return; }
+      if (d.refused) holder.classList.add("refused");
+      const m = d.metrics || {};
+      holder.innerHTML = `<h4>${esc(d.title || "")}</h4><p>${esc(d.text || "")}</p>${chart(d.chart, d.rows)}${table(d.rows, 25)}
+        <div class="chips">${(d.tools || []).map((t) => `<span class="tool" title="${esc(JSON.stringify(t.args))}">${esc(t.tool)} · ${t.ms} ms${t.cached ? " · cached" : ""}</span>`).join("")}
+        ${(d.citations || []).slice(0, 6).map((c) => `<span class="cite">${esc(c.source)} ${esc(c.id)}</span>`).join("")}</div>
+        <p class="small muted" style="margin-top:6px">${esc(m.planner || "")} planner · ${esc(m.latency_ms)} ms · ${m.model_calls || 0} model calls · ${m.input_tokens || 0}/${m.output_tokens || 0} tokens · $${m.cost_usd || 0}${m.cache_hit ? " · cache hit" : ""}${m.grounded === false ? " · ungrounded answer replaced" : ""}${(d.guard || []).length ? " · guard: " + esc(d.guard.join("; ")) : ""} · rules ${esc((d.versions || {}).rules)} · data ${esc((d.versions || {}).data)}</p>`;
+      convo.scrollTop = convo.scrollHeight;
+      if ((d.tools || []).some((t) => t.tool === "set_rule")) loadOverview();
+    }
+    document.getElementById("askform").addEventListener("submit", (event) => {
       event.preventDefault();
-      const question = document.getElementById("question").value.trim();
-      const box = document.getElementById("answer");
-      box.textContent = "Looking…";
-      const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: askMode, question }) });
-      const data = await res.json();
-      const rows = (data.rows || []).slice(0, 8);
-      const table = rows.length ? `<table class="mini">${rows.map((r) => `<tr>${Object.values(r).map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</table>` : "";
-      const val = (r) => Number(r.units || r.visits || r.out_of_stock_visits || 0);
-      const max = Math.max(1, ...rows.map(val));
-      const bars = rows.some((r) => r.units !== undefined || r.visits !== undefined || r.out_of_stock_visits !== undefined)
-        ? rows.map((r) => `<div class="barline"><span>${esc(r.store_id || r.retailer_id || "")}</span><span class="bar" style="width:${Math.max(4, val(r) / max * 100)}%"></span></div>`).join("") : "";
-      box.innerHTML = `<strong>${esc(data.title || "")}</strong><p>${esc(data.text || "")}</p>${bars}${table}<p class="muted small">${esc(data.tool || "")} · ${esc(data.latency_ms)} ms · model calls ${esc(data.model_calls)}${data.cached ? " · cached" : ""}</p>`;
+      const input = document.getElementById("question");
+      const q = input.value.trim(); input.value = "";
+      ask(q);
     });
+    setMode("ask");
 
     loadConfig().then(loadOverview).then(loadRows).then(poll);
   </script>

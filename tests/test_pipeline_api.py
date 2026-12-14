@@ -1,0 +1,69 @@
+"""The desk API's /api/pipeline: what the Studio canvas draws and runs.
+
+The canvas's ShelfGuard flow is usecase/usecase.yaml, step for step, so these tests
+pin the description it reads to the real chain: every step and block in order, the
+data each step waits for, and settings as the next run uses them.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _server() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "desk_server", ROOT / "demo" / "server.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _pipeline() -> dict[str, Any]:
+    result: dict[str, Any] = _server().pipeline_spec()
+    return result
+
+
+def test_steps_follow_usecase_yaml() -> None:
+    usecase = yaml.safe_load(
+        (ROOT / "usecase" / "usecase.yaml").read_text(encoding="utf-8")
+    )
+    expected = [(s["id"], s["block"]) for s in usecase["steps"] if "block" in s]
+    got = [(s["id"], s["block"]) for s in _pipeline()["steps"]]
+    assert got == expected
+
+
+def test_dependencies_are_the_data_each_step_waits_for() -> None:
+    after = {
+        s["id"]: sorted(a["step"] for a in s["after"]) for s in _pipeline()["steps"]
+    }
+    assert after == {
+        "sources": [],
+        "agreements": [],
+        "quality": [],
+        "links": ["agreements"],
+        "kpis": ["agreements"],
+        # Both read the agreements table read_agreements wrote (one source of terms);
+        # the agent reads the links graph.
+        "matched": ["agreements"],
+        "proof": ["agreements", "kpis", "links", "matched", "quality"],
+        "filed": ["proof"],
+        "outcomes": ["proof"],
+    }
+
+
+def test_settings_layer_usecase_over_manifest() -> None:
+    steps = {s["id"]: s for s in _pipeline()["steps"]}
+    assert steps["proof"]["settings"]["agent_case_cap"] == 12
+    assert steps["matched"]["settings"]["match_method"] == "normalized"
+    for step in steps.values():
+        assert step["files"]["test"] == f"blocks/{step['block']}/test_block.py"
+        assert (ROOT / step["files"]["test"]).exists()

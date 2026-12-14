@@ -1,0 +1,36 @@
+# Settings for data/generate.py. Change these without editing the generator.
+# The planted findings (the 600 deductions and their answer key) are fixed by the
+# statement; these settings change the limit, the date, the field executives, and
+# the data-quality problems planted on top.
+
+auto_file_limit_inr: 200000
+as_of_date: "2026-12-31"
+
+# A rep_id column on visits.csv and a field_executives.csv master.
+field_executives:
+  enabled: true
+  per_region: 3
+
+# Wrong or contradictory data planted after the answer key is fixed. Every plant
+# is chosen so the scored findings do not change while the data-quality gate is
+# off; the generator re-checks that. The list of plants is written to
+# _key/quality_key.json, so the quality checks can be scored too.
+data_quality_plants:
+  enabled: true
+  # agreements
+  agreement_missing_fields: 1        # an extra deal file with no fee or threshold
+  agreement_dates_reversed: 1        # an extra deal that ends before it starts
+  agreement_store_other_retailer: 1  # an extra deal listing another retailer's shop
+  agreement_prose_conflict: 2        # a real deal whose text states a different fee
+  amendment_missing_fields: 2        # a real amendment that no longer names its deal
+  amendment_without_base: 1          # an amendment for a deal that does not exist
+  # store visits
+  visit_unknown_store: 4             # visits at shops that do not exist
+  visit_future_date: 3               # visits dated after as_of_date
+  visit_bad_value: 3                 # shelf share above 100 on a real visit
+  visit_duplicate_id: 2              # a second visit reusing a real visit id
+  # weekly sales
+  sales_unknown_store: 3
+  sales_unknown_product: 2
+  sales_bad_value: 3                 # negative units
+  sales_contradict_visits: 4         # a failing shop-month that still sold well

@@ -1,0 +1,319 @@
+/*
+ * Run & prove.
+ * - Run pipeline: set up a run (fresh data or a folder, matching, guard, limit, rules or agent, model, gate), start it,
+ *   and watch the nine blocks finish one by one, with the log.
+ * - Research & proof: which matching technique is best, measured – accuracy, latency, CPU, memory, model calls and cost
+ *   per method – how each one fails, what a better method recovers, the judge, and the pass test against the key.
+ * - AI metrics: the assistant's latency, cache hits, model calls, tokens, cost, refusals and tool use.
+ */
+import { useEffect, useState } from "react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { NumberInput } from "@/components/ui/number-input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { TextField } from "@/components/ui/text-field";
+import { Icon } from "@/components/studio/Icon";
+import { ChartColumnIcon, ClockIcon, CpuIcon, FlaskIcon, GaugeIcon, MicroscopeIcon, PlayIcon, ScanSearchIcon, ShieldCheckIcon, WorkflowIcon } from "@/lib/icons";
+import { openPipelineInStudio } from "@/lib/pipeline";
+import { navigate } from "@/lib/router";
+import { STEPS, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type Job, type Metrics, type ModelLabels, type Overview, type RunConfig, type Score } from "@/lib/shelfguard";
+import { AlreadyDone, BarChart, DataTable, ErrorBox, Kpi, Loading, Section, StatusIcon } from "./parts";
+
+type ConfigResponse = { defaults: RunConfig; current: RunConfig; model_provider: string; models?: ModelLabels; data_dir: string; demo_data: string };
+
+/** "Agent gpt-6.2-sol · matching gpt-6-luna": which deployment each task of the run uses */
+function modelsLine(m: ModelLabels | undefined, provider: string) {
+  if (!m?.default) return `Provider: ${provider}`;
+  const agent = modelName(m.agent);
+  const match = modelName(m.match);
+  return agent === match ? `${provider}: ${agent}` : `Agent ${agent} · matching ${match}`;
+}
+
+/* ---------- Run pipeline ---------- */
+
+export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<RunConfig>) => Promise<void> }) {
+  const cfg = useApi<ConfigResponse>("/api/config");
+  const [form, setForm] = useState<RunConfig | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (cfg.data && !form) setForm({ ...cfg.data.defaults, ...(cfg.data.current?.source ? cfg.data.current : {}) });
+  }, [cfg.data, form]);
+  if (cfg.error) return <ErrorBox error={cfg.error} />;
+  if (!cfg.data || !form) return <Loading what="Reading the settings" />;
+  const provider = cfg.data.model_provider;
+  const busy = running(job);
+  const set = <K extends keyof RunConfig>(k: K, v: RunConfig[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
+  const start = async () => {
+    setErr("");
+    try {
+      await onRun(form);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const progress = stepProgress(job?.log ?? []);
+  const doneCount = Object.keys(progress).length;
+
+  return (
+    <>
+      <Section title="Set up the run" icon={PlayIcon} aside={<Badge tone="neutral">Dry run: nothing leaves</Badge>}>
+        <div className="sg-form">
+          <div className="sg-form__full">
+            <SegmentedControl<RunConfig["source"]>
+              aria-label="Data"
+              value={form.source}
+              onChange={(v) => set("source", v)}
+              options={[
+                { value: "generate", label: "Fresh data from a seed" },
+                { value: "folder", label: "A folder in the shared schema" },
+              ]}
+            />
+          </div>
+          {form.source === "generate" ? (
+            <NumberInput label="Seed" value={form.seed} min={0} max={999999} onValueChange={(v) => set("seed", v ?? 42)} hint={`Written to ${cfg.data.demo_data}, with 32 planted data-quality faults.`} />
+          ) : (
+            <TextField label="Folder" value={form.folder} onChange={(e) => set("folder", e.target.value)} placeholder="data/out or the other team's folder" hint="A folder with no _key/ is run but not scored." />
+          )}
+          <Select
+            label="Matching"
+            value={form.match_method}
+            onChange={(v) => set("match_method", v as RunConfig["match_method"])}
+            options={[
+              { value: "normalized", label: "Normalized codes (best)", description: "Codes with spaces allowed, else shops and month" },
+              { value: "literal", label: "Exact text only", description: "Misses a code split by a space" },
+              { value: "fuzzy", label: "Fuzzy", description: "Files earned lines: for comparison only" },
+              { value: "cascade", label: "Cascade (rule, then model)", description: provider ? "The model sees only the uncertain lines" : "Needs a model in .env", disabled: !provider },
+              { value: "llm", label: "Model on every line", description: provider ? "Batched 10 a call" : "Needs a model in .env", disabled: !provider },
+            ]}
+          />
+          <NumberInput label="Auto-file limit" prefix="₹" value={form.auto_file_limit_inr} min={0} step={10000} onValueChange={(v) => set("auto_file_limit_inr", v)} hint="Empty uses the data's own limit (₹2,00,000)." optional />
+          <div style={{ display: "grid", gap: 8 }}>
+            <span className="small" style={{ fontWeight: 600 }}>Who reads the hard lines</span>
+            <SegmentedControl<RunConfig["method"]>
+              aria-label="Who reads the hard lines"
+              value={form.method}
+              onChange={(v) => set("method", v)}
+              options={[
+                { value: "agent", label: "Rules + agent brief" },
+                { value: "rules", label: "Rules only" },
+              ]}
+            />
+          </div>
+          {form.method === "agent" && (
+            <>
+              <NumberInput label="Lines the agent reads" value={form.agent_case_cap} min={0} max={200} onValueChange={(v) => set("agent_case_cap", v ?? 12)} />
+              <NumberInput label="Tool calls per line" value={form.agent_step_cap} min={1} max={20} onValueChange={(v) => set("agent_step_cap", v ?? 6)} />
+            </>
+          )}
+          <div className="sg-form__full" style={{ display: "flex", flexWrap: "wrap", gap: "12px 28px" }}>
+            <Switch label="Strip notes that try to steer the match" checked={form.guard_references} onChange={(e) => set("guard_references", e.target.checked)} />
+            <Switch label="Data-quality gate" description="Hold lines that rest on an error for Review data" checked={form.data_quality_gate} onChange={(e) => set("data_quality_gate", e.target.checked)} />
+            <Switch label="Use the model from .env" description={provider ? modelsLine(cfg.data.models, provider) : "No MODEL_PROVIDER set: runs offline"} checked={form.use_model && !!provider} disabled={!provider} onChange={(e) => set("use_model", e.target.checked)} />
+          </div>
+          <div className="sg-form__full sg-form__actions">
+            <Button variant="primary" icon={<Icon icon={PlayIcon} />} loading={busy} disabled={busy} onClick={start}>
+              {busy ? "Running…" : "Run the 9 blocks"}
+            </Button>
+            <Button variant="ghost" onClick={() => setForm({ ...cfg.data!.defaults })} disabled={busy}>Defaults</Button>
+            {err && <span className="small sev-error">{err}</span>}
+          </div>
+          {job?.already && !busy && (
+            <div className="sg-form__full">
+              <AlreadyDone already={job.already} busy={busy} onForce={() => onRun({ ...form, force: true }).catch((e: Error) => setErr(e.message))} />
+            </div>
+          )}
+        </div>
+      </Section>
+
+      <Section
+        title="The pipeline"
+        icon={GaugeIcon}
+        aside={
+          <span className="label-row">
+            {job && <Badge tone={job.state === "done" ? "success" : job.state === "failed" ? "danger" : busy ? "purple" : "neutral"} dot live={busy}>{busy ? `${doneCount} of 9` : job.state}</Badge>}
+            <Button variant="secondary" size="sm" icon={<Icon icon={WorkflowIcon} />} onClick={openPipelineInStudio}>
+              Open in the Studio
+            </Button>
+          </span>
+        }
+      >
+        <p className="small muted">The 9 blocks of usecase/usecase.yaml, in the order they run. Open in the Studio to see them as nodes, with the data each one waits for, their settings and their tests; Test run there runs this same chain.</p>
+        <ol className="sg-steps">
+          {STEPS.map((s, i) => {
+            const got = progress[s.id];
+            const now = busy && !got && i === doneCount;
+            return (
+              <li key={s.id} className="sg-step" data-state={got ? (got.status === "ok" ? "done" : "failed") : now ? "now" : undefined}>
+                <span className="sg-step__n">
+                  <StatusIcon status={got?.status ?? "skip"} />
+                  {i + 1}
+                </span>
+                <span className="sg-step__name">{s.name}</span>
+                <span className="small muted">{got ? `${got.seconds.toFixed(2)} s` : now ? "running" : "–"}</span>
+              </li>
+            );
+          })}
+        </ol>
+        {job?.error && <ErrorBox error={job.error} />}
+        {job && job.log.length > 0 && <pre className="sg-log mono" aria-label="Run log">{job.log.join("\n")}</pre>}
+      </Section>
+    </>
+  );
+}
+
+/* ---------- Research & proof ---------- */
+
+export function ResearchView({ overview }: { overview: Overview | null }) {
+  const b = useApi<Benchmark & { recovery?: Record<string, { base_missed: number; model_recovered: number; model_calls: number }>; judge?: { ran: boolean; [k: string]: unknown } }>("/api/benchmark");
+  const misses = useApi<{ score: Score | null; misses: { deduction_id: string; expected: Record<string, unknown>; got: Record<string, unknown> }[] }>("/api/misses");
+  if (b.error) return <ErrorBox error={b.error} />;
+  if (!b.data) return <Loading what="Reading research/benchmark.json" />;
+  const methods = b.data.methods ?? [];
+  if (!methods.length) return <ErrorBox error="No benchmark yet. Run: python -m research.benchmark --data-dir data/out" />;
+  const ran = methods.filter((m) => m.ran);
+  const best = b.data.best ?? "";
+  const bestRow = ran.find((m) => m.method === best);
+  const score = misses.data?.score ?? overview?.score ?? null;
+
+  return (
+    <>
+      <div className="report__stats">
+        <Kpi icon={FlaskIcon} label="Best technique" value={best.replace(" (chosen)", "")} note="passes the test, most accurate, then cheapest" />
+        <Kpi icon={ShieldCheckIcon} label="Its match accuracy" value={pct(bestRow?.match_accuracy)} note={`finding ${pct(bestRow?.finding_accuracy)} · ${bestRow?.valid_filed ?? 0} earned lines filed`} />
+        <Kpi icon={ClockIcon} label="Time for every line" value={`${bestRow?.wall_s?.toFixed(3) ?? "–"} s`} note={`${bestRow?.ms_per_line ?? "–"} ms a line · ${b.data.deductions ?? ""} lines`} />
+        <Kpi icon={CpuIcon} label="Cost" value={`$${(bestRow?.cost_usd ?? 0).toFixed(4)}`} note={`${bestRow?.model_calls ?? 0} model calls · ${bestRow?.cpu_s?.toFixed(3)} s CPU`} />
+      </div>
+
+      <Section title="Every method on the same lines" icon={MicroscopeIcon} aside={<span className="small muted">{`${b.data.machine?.platform ?? ""} · ${b.data.machine?.cpus ?? ""} CPUs · model: ${b.data.model ?? "none configured"}`}</span>}>
+        <DataTable<BenchmarkMethod & Record<string, unknown>>
+          label="Benchmark"
+          rows={methods as (BenchmarkMethod & Record<string, unknown>)[]}
+          rowKey={(r) => r.method}
+          selected={best}
+          columns={[
+            { key: "method", label: "Method", render: (r) => <b>{r.method}</b> },
+            { key: "match_accuracy", label: "Match", num: true, render: (r) => (r.ran ? pct(r.match_accuracy) : <span className="muted small">{r.why ?? "not run"}</span>) },
+            { key: "finding_accuracy", label: "Finding", num: true, render: (r) => (r.ran ? pct(r.finding_accuracy) : "") },
+            { key: "valid_filed", label: "Earned filed", num: true, render: (r) => (r.ran ? <span className={r.valid_filed ? "sev-error" : undefined}>{r.valid_filed}</span> : "") },
+            { key: "passed", label: "Pass", render: (r) => (r.ran ? <StatusIcon status={r.passed ? "pass" : "fail"} /> : "") },
+            { key: "wall_s", label: "Wall s", num: true, render: (r) => (r.ran ? r.wall_s?.toFixed(3) : "") },
+            { key: "cpu_s", label: "CPU s", num: true, render: (r) => (r.ran ? r.cpu_s?.toFixed(3) : "") },
+            { key: "peak_mb", label: "Peak MB", num: true, render: (r) => (r.ran ? r.peak_mb : "") },
+            { key: "model_calls", label: "Model calls", num: true, render: (r) => (r.ran ? r.model_calls : "") },
+            { key: "cost_usd", label: "Cost $", num: true, render: (r) => (r.ran ? (r.cost_usd ?? 0).toFixed(4) : "") },
+          ]}
+        />
+        <div className="sg-grid sg-grid--2">
+          <BarChart rows={ran.map((m) => ({ method: m.method.replace(" (chosen)", ""), match: Math.round((m.match_accuracy ?? 0) * 1000) / 10 }))} x="method" y="match" label="Match accuracy, %" />
+          <BarChart rows={ran.map((m) => ({ method: m.method.replace(" (chosen)", ""), filed: m.valid_filed ?? 0 }))} x="method" y="filed" label="Earned lines filed (must be 0)" />
+        </div>
+      </Section>
+
+      <div className="sg-grid sg-grid--2">
+        <Section title="How each method fails" icon={ScanSearchIcon}>
+          {ran.filter((m) => Object.keys(m.failure_modes ?? {}).length).length === 0 && <p className="muted small">No misses.</p>}
+          {ran
+            .filter((m) => Object.keys(m.failure_modes ?? {}).length)
+            .map((m) => (
+              <div key={m.method} style={{ display: "grid", gap: 4 }}>
+                <b className="small">{m.method}</b>
+                <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                  {Object.entries(m.failure_modes ?? {}).map(([k, v]) => (
+                    <li key={k}>{`${k}: ${v}`}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          <p className="small muted" style={{ margin: 0 }}>Every miss is in research/misses/&lt;method&gt;.jsonl with its deductions.csv line, the note, the agreement files it should have matched, and what it matched.</p>
+        </Section>
+        <Section title="Does a better method catch what the others miss?" icon={FlaskIcon}>
+          <ul className="sg-bars">
+            {Object.entries(b.data.recovery ?? {}).map(([k, v]) => (
+              <li key={k} className="small">
+                <b>{k}</b>: {`${v.model_recovered} of ${v.base_missed} recovered`}
+                {v.model_calls ? ` · ${v.model_calls} model calls` : ""}
+              </li>
+            ))}
+          </ul>
+          <p className="small muted" style={{ margin: 0 }}>
+            {b.data.judge?.ran ? "A second model judged every model miss: matcher wrong, key questionable or text insufficient." : "The judge runs when a model is set in .env: a second model labels each model miss as matcher wrong, key questionable or text insufficient (make benchmark WITH_MODEL=1)."}
+          </p>
+        </Section>
+      </div>
+
+      {score && (
+        <Section title="Against the answer key" icon={ShieldCheckIcon} aside={<Badge tone={score.passed ? "success" : "danger"} dot>{score.passed ? "Pass" : "Fail"}</Badge>}>
+          <div className="sg-tiles">
+            <Tile v={`${pct(score.match_accuracy)}`} l={`right deal (${score.match_hits}/${score.with_agreement}), need 90%`} />
+            <Tile v={`${pct(score.finding_accuracy)}`} l={`right finding on planted lines (${score.finding_hits}/${score.planted}), need 85%`} />
+            <Tile v={`${pct(score.auto_rate)}`} l={`filed automatically (${score.auto_hits}), need 60%`} />
+            <Tile v={String(score.valid_filed)} l="earned lines filed, need 0" />
+            <Tile v={String(score.evidence_gaps)} l="filings without evidence, need 0" />
+          </div>
+          {(misses.data?.misses ?? []).length > 0 ? (
+            <DataTable
+              label="Lines that differ from the key"
+              rows={(misses.data?.misses ?? []).map((m) => ({ deduction_id: m.deduction_id, expected: JSON.stringify(m.expected), got: JSON.stringify(m.got) }))}
+              rowKey={(r) => r.deduction_id}
+              onRow={(r) => navigate(sectionPath("deductions", r.deduction_id))}
+            />
+          ) : (
+            <p className="small muted" style={{ margin: 0 }}>No line differs from the answer key.</p>
+          )}
+        </Section>
+      )}
+    </>
+  );
+}
+
+const Tile = ({ v, l }: { v: string; l: string }) => (
+  <div className="sg-tile">
+    <b>{v}</b>
+    <span>{l}</span>
+  </div>
+);
+
+/* ---------- AI metrics ---------- */
+
+export function MetricsView() {
+  const m = useApi<Metrics>("/api/metrics");
+  if (m.error) return <ErrorBox error={m.error} />;
+  if (!m.data) return <Loading what="Reading the assistant's metrics" />;
+  const d = m.data;
+  if (!d.questions)
+    return (
+      <Section title="No answers yet" icon={ChartColumnIcon}>
+        <p className="small muted" style={{ margin: 0 }}>Ask PromoPe something first; every answer is measured here.</p>
+        <Button variant="primary" size="sm" onClick={() => navigate(sectionPath("ask"))} style={{ justifySelf: "start" }}>Open Ask PromoPe</Button>
+      </Section>
+    );
+  return (
+    <>
+      <div className="report__stats">
+        <Kpi icon={ChartColumnIcon} label="Answers" value={num(d.questions)} note={Object.entries(d.by_mode).map(([k, v]) => `${k} ${v}`).join(" · ")} />
+        <Kpi icon={ClockIcon} label="Latency p50 / p95" value={`${Math.round(d.latency_ms.p50)} ms`} note={`p95 ${Math.round(d.latency_ms.p95)} ms · max ${Math.round(d.latency_ms.max)} ms`} />
+        <Kpi icon={GaugeIcon} label="Cache hit rate" value={pct(d.cache_hit_rate, 0)} note="answers and tool results, keyed by data and rules version" />
+        <Kpi icon={CpuIcon} label="Model cost" value={`$${d.cost_usd.toFixed(4)}`} note={`${d.model_calls} calls · ${num(d.input_tokens)} in / ${num(d.output_tokens)} out tokens`} />
+      </div>
+      <div className="sg-grid sg-grid--wide">
+        <Section title="Tool calls" icon={ScanSearchIcon}>
+          <BarChart rows={Object.entries(d.tools).sort((a, b) => b[1] - a[1]).map(([tool, calls]) => ({ tool, calls }))} x="tool" y="calls" label="Calls per tool" />
+        </Section>
+        <Section title="Guardrails" icon={ShieldCheckIcon}>
+          <div className="sg-tiles">
+            <Tile v={String(d.refused)} l="questions refused by the guard" />
+            <Tile v={String(d.ungrounded)} l="answers with a number no tool returned (replaced)" />
+            <Tile v={String(d.guard_events)} l="guard events" />
+            <Tile v={Object.entries(d.planners).map(([k, v]) => `${k} ${v}`).join(", ")} l="planner used" />
+          </div>
+        </Section>
+      </div>
+      <Section title="Recent answers" icon={ClockIcon}>
+        <DataTable label="Recent answers" rows={d.recent} />
+      </Section>
+    </>
+  );
+}

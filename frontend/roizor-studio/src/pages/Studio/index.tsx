@@ -13,7 +13,8 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { AssistantPanel, flowEngine, type Message } from "@/components/studio/AssistantPanel";
 import { Canvas, type Checks } from "@/components/studio/Canvas";
-import { IconRail, type RailId } from "@/components/studio/IconRail";
+import { IconRail, railRoutes, type RailId } from "@/components/studio/IconRail";
+import { navigate } from "@/lib/router";
 import { useRailOpen } from "@/lib/rail";
 import { LibraryPanel, type UseCase } from "@/components/studio/LibraryPanel";
 import { RunPanel, type RunTab } from "@/components/studio/RunPanel";
@@ -189,7 +190,7 @@ function Studio({ spec }: { spec: Spec }) {
     }
   };
   /** The rail is ROIzor's navigation, and this is the Optimization studio: its own item opens Design */
-  const onRail = (id: RailId) => id === "optimization" && setMode("design");
+  const onRail = (id: RailId) => (railRoutes[id] ? navigate(railRoutes[id]) : id === "optimization" && setMode("design"));
   const railActive: RailId = "optimization";
 
   /** A change the person applied from an Assistant answer. False when it no longer fits (the step is gone) */

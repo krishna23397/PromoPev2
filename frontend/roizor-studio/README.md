@@ -63,7 +63,19 @@ Handy keys:
 - **Go live**, sandbox, pause and switch off only change the stage stored in the browser.
 - **Share** copies a link that doesn't lead anywhere yet.
 - **The Assistant** works by matching keywords in your question, in the browser. There's no AI model and no network call (`src/lib/assistant.ts`, `src/lib/setupAssistant.ts`).
-- **The left menu**: only **Optimization studio** opens. The other places belong to the wider ROIzor app.
+- **The left menu**: **Optimization studio** and **ShelfGuard** open. The other places belong to the wider ROIzor app.
+- **ShelfGuard is not mock.** It is the Trade promotions (CPG) business area's workspace at `/shelfguard`, built
+  from the Studio's own parts: the top bar, the rail, the library panel (its places, drag them or press Alt+↑/↓ to
+  rearrange) and the Report's stat cards and top lists. Its figures come from the Python desk API, which Vite proxies
+  at `/api` (set `SHELFGUARD_API` to point elsewhere). Start the API from the repo root first:
+  `python -m uv run python demo/server.py --data-dir data/out`. Without it, the pages say the API isn't answering.
+- **The ShelfGuard flow on the canvas is the real pipeline.** Open it with **Open in the Studio** on ShelfGuard's Run
+  pipeline page, or load the ShelfGuard template. Its nodes are the Python blocks of `usecase/usecase.yaml` (a node's
+  type is the folder in `blocks/`), and the lines are the data each step waits for. **Test run** on it starts a dry run
+  of the real chain on the desk API and lights each node as its block finishes, with the time it took; a failed block
+  shows as Failed with its error. A block's step panel reads `/api/pipeline`: its code, manifest and test files, what
+  it reads and writes, its settings as the next run uses them (read-only here: change them on the Rules page) and its
+  latest run. `src/lib/pipeline.ts` holds this.
 
 ## Where things are
 
@@ -72,13 +84,16 @@ src/
 ├── components/ui/       affectUI components, pulled in by `npm run ui:add`. Don't edit them
 ├── components/studio/   The Studio's parts, built from those: TopBar, IconRail, LibraryPanel, Canvas, StepNode,
 │                        PropertiesPanel, AssistantPanel, RunPanel, ReportView, RunsView, ManageView, SpecFields …
+├── components/shelfguard/ ShelfGuard's pages (Overview, deductions, Agreements, data and rules, runs, research,
+│                        the chat), on the Studio's parts; lib/shelfguard.ts holds its API calls and menu order
 ├── data/                The mock data (taxonomy.ts, studio-mock.ts)
 ├── lib/                 Logic: flow.ts (canvas and run order), intake.ts (spec fields, starter flow), lifecycle.ts
 │                        (readiness, Go live), assistant.ts, useFlow.ts (state with undo), icons.ts, theme.ts …
-├── pages/               Login, Onboarding (/new), Studio, Components (/components)
+├── pages/               Login, Onboarding (/new), Studio, ShelfGuard (/shelfguard), Components (/components)
 └── styles/
     ├── tokens.css       Every colour, for light and dark
-    └── layout.css       Layout only: grids, panes, spacing. No colour values
+    ├── layout.css       Layout only: grids, panes, spacing. No colour values
+    └── shelfguard.css   What ShelfGuard adds to layout.css. Tokens only, no colour values
 ```
 
 ## Rules for changing the UI

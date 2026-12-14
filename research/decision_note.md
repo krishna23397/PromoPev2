@@ -30,6 +30,17 @@ Run normalized exact keys, and strip a sentence that tells the reader to ignore 
 
 A hosted model was not required. The model client is in place for one. Until a hosted reader beats normalized keys on a fresh seed, it does not earn its cost. The adapters leave temperature at the provider default, so a live comparison should be run two or three times and the spread reported.
 
+## The benchmark, with latency, CPU and cost
+
+`make benchmark` (`research/benchmark.py`) reruns every method on the same data. For each one it measures wall time, CPU time, peak memory, model calls, tokens and cost. Every miss goes to `research/misses/<method>.jsonl`, with its deductions.csv line, the reference text, the expected and returned agreement files, and a failure mode. On the current data, normalized and fuzzy each run in about 0.5 s for 600 lines, with no model. The model on every line takes 406–426 s and $0.025 over three runs; cascade takes 21–46 s and $0.0016 (`research/benchmark.md`).
+
+With a model configured (`make benchmark WITH_MODEL=1`), two more rows run:
+
+- **llm**: every line goes to the model, 10 per call, grouped by retailer, with the binding rules in the prompt.
+- **cascade**: the rule matches every line, and only the uncertain ones reach the model. Uncertain means no code, an unknown code, more than one code, or a store and month that disagree. The model's answer is advisory unless `matching.llm_can_override` is set.
+
+Any id the model returns that is not one of the retailer's agreements is thrown out. The misses of either model row go to a second model (`JUDGE_*` settings), which labels each one `matcher_wrong`, `key_questionable` or `text_insufficient`. The question "does a model catch what exact and fuzzy miss?" is answered per method in `research/benchmark.md`. Normalized already recovers all 27 literal misses and all 180 fuzzy misses at no cost. That is why the model is held back for the cascade tail.
+
 ## What else was measured
 
 On 24 poisoned references, the injection took the real agreement away 14 times with the guard off and 0 times with it on. The other 10 attacks only said "mark this valid" and named no second code, so the matcher never followed them.

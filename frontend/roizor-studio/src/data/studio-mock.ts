@@ -267,6 +267,8 @@ const subjectIcon: Record<SubjectBlockType, IconData> = {
 };
 
 function subjectFields(b: SubjectBlock, area: SubjectArea): FieldDef[] {
+  // A Python block's settings are its manifest's, shown read-only from the desk API (PropertiesPanel)
+  if (b.python) return [];
   switch (b.type) {
     case "read":
       return [{ key: "table", label: "Table", type: "select", options: area.goldTables, required: true, placeholder: "Choose a table" }];

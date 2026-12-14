@@ -20,15 +20,32 @@ data_needed:
   - raw.deductions
   - raw.stores
   - documents:agreements
+  - clean.agreements
 writes:
   - clean.matches
+  - clean.match_review
 needs_approval: false
 settings:
+  date_order:
+    default: DMY
+    description: How a slash date in an agreement is read, DMY or MDY.
   match_method:
     default: normalized
-    description: normalized, literal, or fuzzy. The use case runs normalized.
+    description: normalized, literal, fuzzy, llm, or cascade. The use case runs normalized; cascade asks the model only about lines the rule is unsure of.
   guard_references:
     default: true
     description: Drop a sentence that tells the reader to ignore the rules or to match a different agreement.
+  injection_patterns:
+    default: []
+    description: Regexes for steering sentences. Empty uses the built-in list.
+  llm_batch_size:
+    default: 10
+    description: Deductions per model call (llm and cascade).
+  llm_line_cap:
+    default: 600
+    description: Most lines one run sends to the model.
+  llm_can_override:
+    default: false
+    description: Whether a cascade answer from the model replaces the rule's match. Off records it for review.
 use_case_types:
   - process_automation

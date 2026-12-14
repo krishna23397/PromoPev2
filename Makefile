@@ -9,7 +9,7 @@ DATA_DIR ?= data/out
 SAMPLE := examples/sample_reviews
 SAMPLE_DATA_DIR ?= $(SAMPLE)/data/out
 
-.PHONY: help setup check format data eval demo ui sample-data sample-eval sample-demo clean
+.PHONY: help setup check format data eval demo ui benchmark quality rules sample-data sample-eval sample-demo clean
 
 help:
 	@echo "make setup         create .venv and install everything (uv)"
@@ -19,6 +19,9 @@ help:
 	@echo "make eval DATA_DIR=data/out      unattended run -> research/results.json + scorecard.md"
 	@echo "make demo DATA_DIR=data/out      run usecase/usecase.yaml as a dry run"
 	@echo "make ui DATA_DIR=data/out       open the local desk at http://127.0.0.1:8765"
+	@echo "make benchmark DATA_DIR=data/out [WITH_MODEL=1]   exact vs fuzzy vs llm -> research/benchmark.md"
+	@echo "make quality DATA_DIR=data/out  data-quality scan, per file, with impact"
+	@echo "make rules                      show usecase/rules.yaml as the system reads it"
 	@echo "make sample-data | sample-eval | sample-demo   the same for the worked sample"
 
 setup:
@@ -41,11 +44,21 @@ data:
 eval:
 	uv run python -m research.eval --data-dir $(DATA_DIR)
 
+# Applies usecase/rules.yaml on top of the manifests (GATE=on to hold bad data).
 demo:
-	uv run python -m usecase.run usecase/usecase.yaml --dry-run --data-dir $(DATA_DIR)
+	uv run python -m shelfguard.run --data-dir $(DATA_DIR) $(if $(GATE),--gate $(GATE),)
 
 ui:
 	uv run python demo/server.py --data-dir $(DATA_DIR)
+
+benchmark:
+	uv run python -m research.benchmark --data-dir $(DATA_DIR) $(if $(WITH_MODEL),--with-model,)
+
+quality:
+	uv run python -c "from pathlib import Path; from shelfguard.quality import scan, summarise; [print(f\"{r['severity']:5} {r['count']:3}  {r['file']:16} {r['kind']}: {r['impact']}\") for r in summarise(scan(Path('$(DATA_DIR)'), Path('.')))]"
+
+rules:
+	uv run python -m shelfguard.rules_config show
 
 sample-data:
 	uv run python $(SAMPLE)/data/generate.py --seed $(SEED) --out $(SAMPLE_DATA_DIR)

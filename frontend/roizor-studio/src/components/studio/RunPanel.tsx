@@ -15,7 +15,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
 import { defOf, kindLabel, kindTone, needsOf, runOrder, type Graph } from "@/lib/flow";
-import { AlertIcon, ChevronDownIcon, ChevronRightIcon, CircleCheckIcon, ClockIcon, CodeIcon, ListChecksIcon, PlayIcon, SkipIcon, XIcon, ZapIcon } from "@/lib/icons";
+import { AlertIcon, ChevronDownIcon, ChevronRightIcon, CircleCheckIcon, CircleXIcon, ClockIcon, CodeIcon, ListChecksIcon, PlayIcon, SkipIcon, XIcon, ZapIcon } from "@/lib/icons";
 import { kpisOf } from "@/lib/intake";
 import type { Spec } from "@/lib/spec";
 import { fmtMs, type StepRun, type TestRun } from "@/lib/useTestRuns";
@@ -47,6 +47,7 @@ function StepIcon({ s }: { s: StepRun }) {
   if (s.status === "running") return <Spinner size={14} label="Running" />;
   if (s.status === "done") return <Icon icon={CircleCheckIcon} className="runs__ok" />;
   if (s.status === "skipped") return <Icon icon={SkipIcon} className="runs__skip" />;
+  if (s.status === "failed") return <Icon icon={CircleXIcon} className="runs__err" />;
   return <span className="runs__queued" aria-hidden />;
 }
 
@@ -57,19 +58,26 @@ export function RunRow({ run, open, onToggle, onShowStep }: { run: TestRun; open
     <li className="runs__run">
       <button type="button" className="runs__head" aria-expanded={open} onClick={onToggle}>
         <Icon icon={open ? ChevronDownIcon : ChevronRightIcon} />
-        {run.status === "running" ? <Spinner size={14} label="Running" /> : <Icon icon={run.status === "passed" ? CircleCheckIcon : SkipIcon} className={run.status === "passed" ? "runs__ok" : "runs__skip"} />}
-        <span className="runs__name">{`Test run #${run.n}`}</span>
+        {run.status === "running" ? (
+          <Spinner size={14} label="Running" />
+        ) : (
+          <Icon icon={run.status === "passed" ? CircleCheckIcon : run.status === "failed" ? CircleXIcon : SkipIcon} className={run.status === "passed" ? "runs__ok" : run.status === "failed" ? "runs__err" : "runs__skip"} />
+        )}
+        <span className="runs__name">{`${run.source === "pipeline" ? "Pipeline run" : "Test run"} #${run.n}`}</span>
         <span className="muted small mono">{clock(run.startedAt)}</span>
         <span className="runs__grow" />
         {run.status === "running" ? (
           <Badge tone="info" dot>{`Running · ${done}/${total}`}</Badge>
         ) : run.status === "passed" ? (
           <Badge tone="success" dot>Passed</Badge>
+        ) : run.status === "failed" ? (
+          <Badge tone="danger" dot>Failed</Badge>
         ) : (
           <Badge tone="warning" dot>Passed with skips</Badge>
         )}
         <span className="muted small mono runs__ms">{run.ms != null ? fmtMs(run.ms) : "–"}</span>
       </button>
+      {open && run.note && <p className="small muted runs__note">{run.note}</p>}
       {open && (
         <ol className="runs__steps">
           {run.steps.map((s, i) => (
@@ -83,7 +91,7 @@ export function RunRow({ run, open, onToggle, onShowStep }: { run: TestRun; open
               <span className="runs__grow" />
               <span className="muted small mono">{`${i + 1}/${total}`}</span>
               <span className="small mono runs__ms">
-                {s.status === "running" ? <span className="muted">Running…</span> : s.status === "done" ? fmtMs(s.ms ?? 0) : s.status === "skipped" ? <span className="muted">Skipped</span> : <span className="muted">Queued</span>}
+                {s.status === "running" ? <span className="muted">Running…</span> : s.status === "done" ? fmtMs(s.ms ?? 0) : s.status === "skipped" ? <span className="muted">Skipped</span> : s.status === "failed" ? <span className="runs__err">Failed</span> : <span className="muted">Queued</span>}
               </span>
             </li>
           ))}
@@ -114,7 +122,7 @@ function Timeline({ run }: { run: TestRun | undefined }) {
             )}
           </span>
           <span className="muted small mono timeline__ms" role="cell">
-            {s.status === "done" ? fmtMs(s.ms ?? 0) : s.status === "skipped" ? "Skipped" : s.status === "running" ? "Running…" : "–"}
+            {s.status === "done" ? fmtMs(s.ms ?? 0) : s.status === "skipped" ? "Skipped" : s.status === "failed" ? "Failed" : s.status === "running" ? "Running…" : "–"}
           </span>
         </div>
       ))}

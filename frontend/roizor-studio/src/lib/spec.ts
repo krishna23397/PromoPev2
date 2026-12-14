@@ -100,3 +100,6 @@ export function setSpec(f: (s: Spec) => Spec) {
 export function startUseCase(spec: Spec) {
   write({ intake: null, spec: { createdAt: Date.now(), ...spec } });
 }
+
+/** The use case the Studio opens, read once (outside React) */
+export const currentSpec = (): Spec | null => read().spec;

@@ -91,6 +91,28 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
+  Receipt,
+  Scale,
+  ScrollText,
+  FileStack,
+  ShieldAlert,
+  SlidersHorizontal,
+  MessageCircleQuestion,
+  ScanSearch,
+  Microscope,
+  DatabaseZap,
+  RotateCcw,
+  Filter,
+  ChartScatter,
+  Cpu,
+  HandCoins,
+  CircleAlert,
+  CircleX,
+  Eye,
+  Layers,
+  Info,
+  Brain,
+  IndianRupee,
   type IconNode,
 } from "lucide";
 
@@ -187,3 +209,27 @@ export const UploadIcon = lu(Upload);
 export const UserCheckIcon = lu(UserCheck);
 export const WorkflowIcon = lu(Workflow);
 export const XIcon = lu(X);
+
+/* ShelfGuard (Trade promotions, CPG) */
+export const ReceiptIcon = lu(Receipt);
+export const ScaleIcon = lu(Scale);
+export const ScrollTextIcon = lu(ScrollText);
+export const FileStackIcon = lu(FileStack);
+export const ShieldAlertIcon = lu(ShieldAlert);
+export const SlidersHorizontalIcon = lu(SlidersHorizontal);
+export const MessageCircleQuestionIcon = lu(MessageCircleQuestion);
+export const ScanSearchIcon = lu(ScanSearch);
+export const MicroscopeIcon = lu(Microscope);
+export const DatabaseZapIcon = lu(DatabaseZap);
+export const RotateCcwIcon = lu(RotateCcw);
+export const FilterIcon = lu(Filter);
+export const ChartScatterIcon = lu(ChartScatter);
+export const CpuIcon = lu(Cpu);
+export const HandCoinsIcon = lu(HandCoins);
+export const CircleAlertIcon = lu(CircleAlert);
+export const CircleXIcon = lu(CircleX);
+export const EyeIcon = lu(Eye);
+export const LayersIcon = lu(Layers);
+export const InfoIcon = lu(Info);
+export const BrainIcon = lu(Brain);
+export const IndianRupeeIcon = lu(IndianRupee);

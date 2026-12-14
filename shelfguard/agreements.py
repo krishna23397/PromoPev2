@@ -2,22 +2,101 @@
 
 from __future__ import annotations
 
+import json
 import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 from shelfguard.models import AgreementView
+from shelfguard.standardize import (
+    DEFAULT_DATE_ORDER,
+    find_dates,
+    parse_money,
+    parse_percent,
+)
 
 _TERM = re.compile(r"^-\s+([a-z0-9_]+):\s*(.*)$", re.IGNORECASE)
 _DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+
+# Canonical keys, as the old "- key: value" files wrote them.
+CANONICAL = (
+    "agreement_id",
+    "retailer_id",
+    "promo_code",
+    "mechanic",
+    "start_date",
+    "end_date",
+    "monthly_fee_inr",
+    "compliance_threshold_pct",
+    "shelf_share_pct",
+    "stores",
+    "products",
+    "cluster",
+)
+
+AGREEMENT_FILE = re.compile(r"A\d{3,4}", re.IGNORECASE)
+AMENDMENT_FILE = re.compile(r"(A\d{3,4})_amend_(\d+)", re.IGNORECASE)
+_STORE_ID = re.compile(r"\bS\d{3,5}\b")
+_PRODUCT_ID = re.compile(r"\bP\d{3,5}\b")
+_CLUSTER = re.compile(r"\bcluster\s+([A-Z]\d{2,4}-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)")
+_PROMO = re.compile(r"\b[A-Z]{2,}-R\d{2,4}-\d{2}-\d{3,5}\b|\bPC-\d{4}\b")
+_RETAILER = re.compile(r"(?<![\w-])R\d{2,4}\b")
+_NAMED_AGREEMENT = re.compile(r"\bagreement\s+(A\d{3,4})\b", re.IGNORECASE)
+_SIGNED = re.compile(r"\b(signed|dated|date of issue|issued on|signature)\b", re.I)
+_TERM_WORDS = re.compile(
+    r"\b(term|valid|validity|period|runs?|dates|through|until)\b", re.IGNORECASE
+)
+_RETAILER_WORDS = re.compile(
+    r"\b(retailer|counterparty|customer|partner|agreed with|between)\b", re.I
+)
+_MECHANIC_LABEL = re.compile(
+    r"^(execution|mechanic|activity|promotion type)$|^the retailer will\b", re.I
+)
+# Phrase -> mechanic. A line may name more than one; the agreement keeps them all.
+MECHANIC_WORDS: dict[str, tuple[str, ...]] = {
+    "price_cut": (
+        "price cut",
+        "promotional price",
+        "price reduction",
+        "price tag",
+        "promo price",
+        "price off",
+        "tpr",
+    ),
+    "display": ("display", "end-cap", "end cap", "endcap", "gondola", "floor stand"),
+    "shelf_placement": (
+        "shelf placement",
+        "eye level",
+        "facings",
+        "planogram",
+        "shelf space",
+    ),
+}
+
+
+def mechanics_in(text: str) -> list[str]:
+    lowered = f" {text.lower()} "
+    found = []
+    for mechanic, words in MECHANIC_WORDS.items():
+        if any(
+            re.search(rf"(?<![a-z]){re.escape(word)}(?![a-z])", lowered)
+            for word in words
+        ):
+            found.append(mechanic)
+    return found
 
 
 def _parse_date(value: str) -> date | None:
     match = _DATE.search(value or "")
     if not match:
         return None
-    return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    try:
+        return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    except ValueError:
+        return None
 
 
 def _parse_int(value: str) -> int | None:
@@ -27,22 +106,132 @@ def _parse_int(value: str) -> int | None:
     return int(digits)
 
 
-def parse_terms(text: str) -> tuple[dict[str, str], dict[str, str]]:
-    """Pull the `- key: value` lines out of a Terms section. Later lines win."""
+def _lines(text: str) -> list[tuple[str, str, str]]:
+    """(quote, label, value) per line: table rows, numbered or bulleted items, prose."""
 
-    body = text
-    if "## Terms" in text:
-        body = text.split("## Terms", 1)[1]
+    out: list[tuple[str, str, str]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or re.fullmatch(r"\|?[\s:|-]+\|?", line):
+            continue
+        if line.startswith("#"):
+            out.append((line, "", line.lstrip("# ")))
+            continue
+        if line.startswith("|"):
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            if len(cells) >= 2 and not (
+                cells[0].lower() == "term" and cells[1].lower() == "detail"
+            ):
+                out.append((line, cells[0], " ".join(cells[1:])))
+            continue
+        line = re.sub(r"^(\d+[.)]|[-*\u2022])\s+", "", line)
+        labelled = re.match(r"^([A-Za-z][A-Za-z_ ()/-]{1,40}):\s*(.+)$", line)
+        if labelled:
+            out.append((raw.strip(), labelled.group(1).strip(), labelled.group(2)))
+        else:
+            out.append((raw.strip(), "", line))
+    return out
+
+
+def _old_format(text: str) -> tuple[dict[str, str], dict[str, str]] | None:
+    """The first generator's `- key: value` Terms section, read as written."""
+
+    body = text.split("## Terms", 1)[1] if "## Terms" in text else text
     data: dict[str, str] = {}
     quotes: dict[str, str] = {}
     for raw in body.splitlines():
         match = _TERM.match(raw.strip())
-        if not match:
-            continue
-        key = match.group(1).lower()
-        value = match.group(2).strip()
+        if match and match.group(1).lower() in CANONICAL + ("amendment",):
+            data[match.group(1).lower()] = match.group(2).strip()
+            quotes[match.group(1).lower()] = raw.strip()
+    return (data, quotes) if data else None
+
+
+def parse_terms(
+    text: str, date_order: str = DEFAULT_DATE_ORDER
+) -> tuple[dict[str, str], dict[str, str]]:
+    """The standardized terms of one document, and the line each came from.
+
+    Values come back canonical: ISO dates, integer rupees and percent, pipe lists.
+    `bad_dates` lists dates as written that cannot exist; `signed_date` is kept
+    for amendment order and checks. Later lines win.
+    """
+
+    old = _old_format(text)
+    if old is not None:
+        return old
+    data: dict[str, str] = {}
+    quotes: dict[str, str] = {}
+    mechanics: list[str] = []
+    bad: list[str] = []
+
+    def put(key: str, value: str, quote: str) -> None:
         data[key] = value
-        quotes[key] = raw.strip()
+        quotes[key] = quote
+
+    for quote, label, value in _lines(text):
+        whole = f"{label} {value}".strip()
+        named = _NAMED_AGREEMENT.search(whole)
+        if named and "agreement_id" not in data:
+            put("agreement_id", named.group(1).upper(), quote)
+        if quote.startswith("#"):
+            continue
+        dates = find_dates(value, date_order)
+        bad += [item.raw for item in dates if not item.valid]
+        if _SIGNED.search(label or whole) and dates and not _TERM_WORDS.search(label):
+            if dates[0].valid:
+                put("signed_date", str(dates[0].first()), quote)
+            continue
+        promo = _PROMO.search(value)
+        if promo:
+            put("promo_code", promo.group(0), quote)
+            continue
+        stores = _STORE_ID.findall(value)
+        cluster = _CLUSTER.search(value)
+        if stores or cluster:
+            if stores:
+                put("stores", "|".join(dict.fromkeys(stores)), quote)
+                data.pop("cluster", None)
+            else:
+                put("cluster", cluster.group(1) if cluster else "", quote)
+                data.pop("stores", None)
+            continue
+        products = _PRODUCT_ID.findall(value)
+        if products:
+            put("products", "|".join(dict.fromkeys(products)), quote)
+            continue
+        percent = parse_percent(value)
+        lowered = whole.lower()
+        if percent is not None and re.search(r"complian", lowered):
+            put("compliance_threshold_pct", str(percent), quote)
+            continue
+        if percent is not None and re.search(r"shelf|facings|category space", lowered):
+            put("shelf_share_pct", str(percent), quote)
+            continue
+        fee = parse_money(value)
+        if fee is not None:
+            put("monthly_fee_inr", str(fee), quote)
+            continue
+        if dates and (_TERM_WORDS.search(whole) or len(dates) >= 2):
+            first, last = dates[0], dates[-1]
+            if first.valid and last.valid:
+                put("start_date", str(first.first()), quote)
+                put("end_date", str(last.last()), quote)
+                quotes["end_date"] = quote
+            continue
+        retailer = _RETAILER.search(value)
+        if retailer and _RETAILER_WORDS.search(whole):
+            put("retailer_id", retailer.group(0), quote)
+            continue
+        if _MECHANIC_LABEL.search(label) or _MECHANIC_LABEL.search(value):
+            found = mechanics_in(value)
+            if found:
+                mechanics += [m for m in found if m not in mechanics]
+                quotes["mechanic"] = quote
+    if mechanics:
+        data["mechanic"] = "+".join(mechanics)
+    if bad:
+        data["bad_dates"] = "|".join(bad)
     return data, quotes
 
 
@@ -52,36 +241,125 @@ def _stores_from(value: str) -> list[str]:
     return [part.strip() for part in value.split("|") if part.strip()]
 
 
-def load_agreements(folder: Path, stores: list[dict]) -> list[AgreementView]:
-    """Load `agreements/*.md`. Amendments replace the terms they state; the highest number wins."""
+# Without these the checks cannot run at all, so the agreement goes to REVIEW DATA
+# whatever the quality gate says. Other required fields (rules.yaml) are only flagged.
+NEEDED_TO_CHECK = (
+    "retailer_id",
+    "mechanic",
+    "start_date",
+    "end_date",
+    "monthly_fee_inr",
+    "compliance_threshold_pct",
+    "stores",
+)
 
+
+@dataclass(frozen=True)
+class Incomplete:
+    """An agreement that could not be read whole: what is missing, and how to find its lines."""
+
+    agreement_id: str
+    missing: tuple[str, ...]
+    retailer_id: str = ""
+    promo_code: str = ""
+
+
+@dataclass
+class AgreementRead:
+    views: list[AgreementView] = field(default_factory=list)
+    incomplete: dict[str, Incomplete] = field(default_factory=dict)
+    # agreement id -> terms the model located because the rules could not read them
+    model_read: dict[str, list[str]] = field(default_factory=dict)
+
+
+# (agreement id, its text with amendments, missing terms) -> {term: (value, line)}
+Extractor = Callable[[str, str, list[str]], dict[str, tuple[str, str]]]
+
+
+def rules_date_order() -> str:
+    """`standardize.date_order` from usecase/rules.yaml, for readers outside the pipeline."""
+
+    from shelfguard.rules_config import load_rules
+
+    return str(load_rules()["standardize"]["date_order"])
+
+
+def load_agreements(
+    folder: Path, stores: list[dict], date_order: str | None = None
+) -> list[AgreementView]:
+    """Load `agreements/*.md`. Amendments replace the terms they state; the highest number wins.
+
+    With no date order given, the one in usecase/rules.yaml is used.
+    """
+
+    return read_folder(folder, stores, date_order).views
+
+
+def read_folder(
+    folder: Path, stores: list[dict], date_order: str | None = None
+) -> AgreementRead:
+    date_order = date_order or rules_date_order()
     files = sorted(path for path in folder.glob("*.md") if path.is_file())
-    return agreements_from_documents(
+    return read_agreements(
         [{"id": path.stem, "text": path.read_text(encoding="utf-8")} for path in files],
         stores,
+        date_order,
     )
 
 
 def agreements_from_documents(
-    docs: list[dict[str, str]], stores: list[dict[str, Any]]
+    docs: list[dict[str, str]],
+    stores: list[dict[str, Any]],
+    date_order: str = DEFAULT_DATE_ORDER,
 ) -> list[AgreementView]:
     """Same merge as `load_agreements`, from documents the store already read."""
 
+    return read_agreements(docs, stores, date_order).views
+
+
+_TRACKED = (
+    "start_date",
+    "end_date",
+    "monthly_fee_inr",
+    "stores",
+    "cluster",
+    "compliance_threshold_pct",
+    "shelf_share_pct",
+    "mechanic",
+    "promo_code",
+    "products",
+)
+
+
+def read_agreements(
+    docs: list[dict[str, str]],
+    stores: list[dict[str, Any]],
+    date_order: str = DEFAULT_DATE_ORDER,
+    extract: Extractor | None = None,
+) -> AgreementRead:
+    """Base agreements merged with their amendments, in amendment-number order.
+
+    `extract` (optional, a model) is asked only about an agreement the rules
+    left without a term the checks need, and only for those terms.
+    """
+
     bases: dict[str, tuple[dict[str, str], dict[str, str]]] = {}
     amendments: dict[str, list[tuple[int, dict[str, str], dict[str, str]]]] = {}
+    texts: dict[str, list[str]] = {}
     for doc in docs:
         stem = doc["id"]
-        text = doc["text"]
-        data, quotes = parse_terms(text)
-        amend = re.fullmatch(r"(A\d{3})_amend_(\d+)", stem, re.IGNORECASE)
+        data, quotes = parse_terms(doc["text"], date_order)
+        texts.setdefault(stem.upper().split("_AMEND_")[0], []).append(doc["text"])
+        amend = AMENDMENT_FILE.fullmatch(stem)
         if amend:
             agreement_id = amend.group(1).upper()
-            number = int(amend.group(2))
-            amendments.setdefault(agreement_id, []).append((number, data, quotes))
+            amendments.setdefault(agreement_id, []).append(
+                (int(amend.group(2)), data, quotes)
+            )
             continue
-        if re.fullmatch(r"A\d{3}", stem, re.IGNORECASE):
+        if AGREEMENT_FILE.fullmatch(stem):
             agreement_id = stem.upper()
-            data.setdefault("agreement_id", agreement_id)
+            data["agreement_id"] = agreement_id
             bases[agreement_id] = (data, quotes)
 
     stores_by_cluster: dict[str, list[str]] = {}
@@ -91,73 +369,155 @@ def agreements_from_documents(
         if cluster and store_id:
             stores_by_cluster.setdefault(cluster, []).append(store_id)
 
-    views: list[AgreementView] = []
+    read = AgreementRead()
     for agreement_id in sorted(bases):
         data, quotes = dict(bases[agreement_id][0]), dict(bases[agreement_id][1])
-        file_for = {
-            "start_date": agreement_id,
-            "end_date": agreement_id,
-            "monthly_fee_inr": agreement_id,
-            "stores": agreement_id,
-            "compliance_threshold_pct": agreement_id,
-            "shelf_share_pct": agreement_id,
-            "mechanic": agreement_id,
-            "promo_code": agreement_id,
-        }
+        file_for = {key: agreement_id for key in _TRACKED}
         for number, amend_data, amend_quotes in sorted(
-            amendments.get(agreement_id, [])
+            amendments.get(agreement_id, []), key=lambda item: item[0]
         ):
             file_id = f"{agreement_id}_amend_{number}"
             for key, value in amend_data.items():
-                if key in ("agreement_id", "amendment"):
+                if key in ("agreement_id", "amendment", "signed_date", "bad_dates"):
                     continue
+                # A new store list replaces a cluster, and the other way round.
+                if key == "stores":
+                    data.pop("cluster", None)
+                if key == "cluster":
+                    data.pop("stores", None)
                 data[key] = value
                 quotes[key] = amend_quotes.get(key, f"{key}: {value}")
-                if key in file_for or key in (
-                    "start_date",
-                    "end_date",
-                    "monthly_fee_inr",
-                    "stores",
-                    "compliance_threshold_pct",
-                    "shelf_share_pct",
-                ):
-                    file_for[key] = file_id
-
+                file_for[key] = file_id
+        if data.get("cluster") and not data.get("stores"):
+            data["stores"] = "|".join(
+                sorted(stores_by_cluster.get(data["cluster"], []))
+            )
+            file_for["stores"] = file_for.get("cluster", agreement_id)
         start = _parse_date(data.get("start_date", ""))
         end = _parse_date(data.get("end_date", ""))
         fee = _parse_int(data.get("monthly_fee_inr", ""))
         threshold = _parse_int(data.get("compliance_threshold_pct", ""))
-        if start is None or end is None or fee is None or threshold is None:
-            continue
         mechanic = (data.get("mechanic") or "").strip()
-        retailer_id = (data.get("retailer_id") or "").strip()
-        promo = (data.get("promo_code") or "").strip()
-        cluster = (data.get("cluster") or "").strip() or None
-        store_ids = _stores_from(data.get("stores", ""))
-        if not store_ids and cluster:
-            store_ids = sorted(stores_by_cluster.get(cluster, []))
-        shelf = (
-            _parse_int(data.get("shelf_share_pct", ""))
-            if data.get("shelf_share_pct")
-            else None
-        )
-        products = tuple(_stores_from(data.get("products", "")))
-        views.append(
+        shelf = _parse_int(data.get("shelf_share_pct", ""))
+        missing = [key for key in NEEDED_TO_CHECK if not data.get(key)]
+        if "shelf_placement" in mechanic.split("+") and shelf is None:
+            missing.append("shelf_share_pct")
+        if missing and extract is not None:
+            located = extract(
+                agreement_id, "\n\n".join(texts.get(agreement_id, [])), missing
+            )
+            for key, (value, quote) in located.items():
+                data[key] = value
+                quotes[key] = quote
+                file_for[key] = agreement_id
+            if located:
+                read.model_read[agreement_id] = sorted(located)
+            if data.get("cluster") and not data.get("stores"):
+                data["stores"] = "|".join(
+                    sorted(stores_by_cluster.get(data["cluster"], []))
+                )
+            start = _parse_date(data.get("start_date", ""))
+            end = _parse_date(data.get("end_date", ""))
+            fee = _parse_int(data.get("monthly_fee_inr", ""))
+            threshold = _parse_int(data.get("compliance_threshold_pct", ""))
+            mechanic = (data.get("mechanic") or "").strip()
+            shelf = _parse_int(data.get("shelf_share_pct", ""))
+            missing = [key for key in NEEDED_TO_CHECK if not data.get(key)]
+            if "shelf_placement" in mechanic.split("+") and shelf is None:
+                missing.append("shelf_share_pct")
+        if missing or start is None or end is None or fee is None or threshold is None:
+            read.incomplete[agreement_id] = Incomplete(
+                agreement_id,
+                tuple(missing) or ("start_date",),
+                (data.get("retailer_id") or "").strip(),
+                (data.get("promo_code") or "").strip(),
+            )
+            continue
+        read.views.append(
             AgreementView(
                 agreement_id=agreement_id,
-                retailer_id=retailer_id,
-                promo_code=promo,
+                retailer_id=(data.get("retailer_id") or "").strip(),
+                promo_code=(data.get("promo_code") or "").strip(),
                 mechanic=mechanic,
                 start=start,
                 end=end,
                 fee=fee,
                 threshold_pct=threshold,
                 shelf_share=shelf,
-                stores=frozenset(store_ids),
-                products=products,
-                cluster=cluster,
+                stores=frozenset(_stores_from(data.get("stores", ""))),
+                products=tuple(_stores_from(data.get("products", ""))),
+                cluster=(data.get("cluster") or "").strip() or None,
                 file_for=file_for,
                 quotes=quotes,
             )
         )
-    return views
+    return read
+
+
+def view_to_row(view: AgreementView) -> dict[str, Any]:
+    """One row of clean.agreements: the terms, plus the evidence lines and deciding files."""
+
+    return {
+        "agreement_id": view.agreement_id,
+        "retailer_id": view.retailer_id,
+        "promo_code": view.promo_code,
+        "mechanic": view.mechanic,
+        "start_date": view.start.isoformat(),
+        "end_date": view.end.isoformat(),
+        "monthly_fee_inr": view.fee,
+        "threshold_pct": view.threshold_pct,
+        "shelf_share_pct": "" if view.shelf_share is None else str(view.shelf_share),
+        "stores": "|".join(sorted(view.stores)),
+        "products": "|".join(view.products),
+        "cluster": view.cluster or "",
+        "file_for": json.dumps(view.file_for, sort_keys=True),
+        "quotes": json.dumps(view.quotes, sort_keys=True, ensure_ascii=False),
+    }
+
+
+def view_from_row(row: Mapping[str, Any]) -> AgreementView:
+    shelf = str(row.get("shelf_share_pct") or "").strip()
+    return AgreementView(
+        agreement_id=str(row["agreement_id"]),
+        retailer_id=str(row.get("retailer_id") or ""),
+        promo_code=str(row.get("promo_code") or ""),
+        mechanic=str(row.get("mechanic") or ""),
+        start=date.fromisoformat(str(row["start_date"])[:10]),
+        end=date.fromisoformat(str(row["end_date"])[:10]),
+        fee=int(row["monthly_fee_inr"]),
+        threshold_pct=int(row["threshold_pct"]),
+        shelf_share=int(float(shelf)) if shelf else None,
+        stores=frozenset(_stores_from(str(row.get("stores") or ""))),
+        products=tuple(_stores_from(str(row.get("products") or ""))),
+        cluster=str(row.get("cluster") or "") or None,
+        file_for=json.loads(str(row.get("file_for") or "{}")),
+        quotes=json.loads(str(row.get("quotes") or "{}")),
+    )
+
+
+def agreements_in_store(
+    store: Any, date_order: str = DEFAULT_DATE_ORDER
+) -> AgreementRead:
+    """The agreements read_agreements wrote (one source for every later step).
+
+    A store without clean.agreements (a block run on its own) reads the documents.
+    """
+
+    tables = set(store.tables())
+    if "clean.agreements" not in tables:
+        stores = store.query("SELECT store_id, cluster FROM raw.stores")
+        return read_agreements(store.documents("agreements"), stores, date_order)
+    read = AgreementRead(
+        views=[
+            view_from_row(row) for row in store.query("SELECT * FROM clean.agreements")
+        ]
+    )
+    if "clean.incomplete_agreements" in tables:
+        for row in store.query("SELECT * FROM clean.incomplete_agreements"):
+            read.incomplete[str(row["agreement_id"])] = Incomplete(
+                str(row["agreement_id"]),
+                tuple(_stores_from(str(row.get("missing") or ""))),
+                str(row.get("retailer_id") or ""),
+                str(row.get("promo_code") or ""),
+            )
+    return read

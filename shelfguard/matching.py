@@ -3,24 +3,48 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 
+from shelfguard.agreements import Incomplete
 from shelfguard.models import AgreementView, Deduction
 from shelfguard.notes import strip_injection
+from shelfguard.ruleset import DEFAULT, RuleSet
 
-# Agreement ids are A + 3 digits. Promo codes are PC- + 4 digits.
-# Flex forms allow a space or hyphen because messy references split the token.
-_ID_FLEX = re.compile(r"(?<![A-Z0-9])A[\s-]?(\d{3})(?!\d)", re.IGNORECASE)
-_PROMO_FLEX = re.compile(r"(?<![A-Z0-9])PC[\s-]?(\d{4})(?!\d)", re.IGNORECASE)
-_ID_LITERAL = re.compile(r"(?<![A-Z0-9])A(\d{3})(?!\d)")
-_PROMO_LITERAL = re.compile(r"(?<![A-Z0-9])PC-(\d{4})(?!\d)")
+# Agreement ids are A + 3 or 4 digits. Promo codes are either the first
+# generator's PC-1234 or the brand form NV-R001-25-0966 (brand, retailer, year,
+# serial). Flex forms allow spaces, hyphens or nothing between the parts and any
+# case, because messy references split or glue the token ("nv r001 25 0966",
+# "NVR001250966", "A-012"). Literal forms take the token only as printed.
+_ID_FLEX = re.compile(r"(?<![A-Z0-9])A[\s-]?(\d{3,4})(?!\d)", re.IGNORECASE)
+_ID_LITERAL = re.compile(r"(?<![A-Z0-9])A(\d{3,4})(?!\d)")
+_PROMO_FLEX = re.compile(
+    r"(?<![A-Z0-9])(?:PC[\s-]?(?P<pc>\d{4})"
+    r"|(?P<brand>[A-Z]{2})[\s-]?R[\s-]?(?P<r>\d{2,4})[\s-]?(?P<y>\d{2})[\s-]?(?P<n>\d{4}))(?!\d)",
+    re.IGNORECASE,
+)
+_PROMO_LITERAL = re.compile(
+    r"(?<![A-Z0-9])(?:PC-(?P<pc>\d{4})"
+    r"|(?P<brand>[A-Z]{2})-R(?P<r>\d{2,4})-(?P<y>\d{2})-(?P<n>\d{4}))(?!\d)"
+)
 
 
 def _canon_id(digits: str) -> str:
     return f"A{int(digits):03d}"
 
 
-def _canon_promo(digits: str) -> str:
-    return f"PC-{int(digits):04d}"
+def _canon_promo(match: re.Match[str]) -> str:
+    if match.group("pc"):
+        return f"PC-{int(match.group('pc')):04d}"
+    return (
+        f"{match.group('brand').upper()}-R{match.group('r')}"
+        f"-{match.group('y')}-{match.group('n')}"
+    )
+
+
+def id_number(agreement_id: str) -> int:
+    """A012 and A0012 are the same agreement."""
+
+    return int(re.sub(r"\D", "", agreement_id) or -1)
 
 
 def extract_codes(text: str, *, flex: bool) -> tuple[list[str], list[str]]:
@@ -31,10 +55,14 @@ def extract_codes(text: str, *, flex: bool) -> tuple[list[str], list[str]]:
     found: list[tuple[int, str, str]] = []
     id_re = _ID_FLEX if flex else _ID_LITERAL
     promo_re = _PROMO_FLEX if flex else _PROMO_LITERAL
-    for match in id_re.finditer(text):
-        found.append((match.start(), "id", _canon_id(match.group(1))))
+    promo_spans: list[tuple[int, int]] = []
     for match in promo_re.finditer(text):
-        found.append((match.start(), "promo", _canon_promo(match.group(1))))
+        promo_spans.append(match.span())
+        found.append((match.start(), "promo", _canon_promo(match)))
+    for match in id_re.finditer(text):
+        if any(a <= match.start() < b for a, b in promo_spans):
+            continue
+        found.append((match.start(), "id", _canon_id(match.group(1))))
     found.sort(key=lambda item: item[0])
     ids: list[str] = []
     promos: list[str] = []
@@ -44,6 +72,25 @@ def extract_codes(text: str, *, flex: bool) -> tuple[list[str], list[str]]:
         elif kind == "promo" and value not in promos:
             promos.append(value)
     return ids, promos
+
+
+def names_incomplete(
+    deduction: Deduction, incomplete: Mapping[str, Incomplete]
+) -> Incomplete | None:
+    """The incomplete agreement of this retailer the reference names, by id or promo code."""
+
+    if not incomplete:
+        return None
+    ids, promos = extract_codes(deduction.reference_text or "", flex=True)
+    numbers = {id_number(agreement_id) for agreement_id in ids}
+    for item in incomplete.values():
+        if item.retailer_id and item.retailer_id != deduction.retailer_id:
+            continue
+        if id_number(item.agreement_id) in numbers or (
+            item.promo_code and item.promo_code in promos
+        ):
+            return item
+    return None
 
 
 def structural_candidates(
@@ -73,6 +120,7 @@ def match_one(
     *,
     method: str = "normalized",
     guard: bool = True,
+    ruleset: RuleSet = DEFAULT,
 ) -> list[str]:
     """Return the matched agreement ids.
 
@@ -84,14 +132,14 @@ def match_one(
 
     text = deduction.reference_text or ""
     if guard:
-        text, _removed = strip_injection(text)
+        text, _removed = strip_injection(text, ruleset)
 
     if method == "fuzzy":
         return _fuzzy(deduction, text, agreements)
 
     flex = method != "literal"
     named_ids, named_promos = extract_codes(text, flex=flex)
-    by_id = {agreement.agreement_id: agreement for agreement in agreements}
+    by_id = {id_number(agreement.agreement_id): agreement for agreement in agreements}
     by_promo: dict[str, AgreementView] = {}
     for agreement in agreements:
         by_promo[agreement.promo_code] = agreement
@@ -101,7 +149,7 @@ def match_one(
         seen: set[str] = set()
         unknown = False
         for agreement_id in named_ids:
-            agreement = by_id.get(agreement_id)
+            agreement = by_id.get(id_number(agreement_id))
             if agreement is None or agreement.retailer_id != deduction.retailer_id:
                 unknown = True
                 continue
@@ -191,10 +239,11 @@ def match_all(
     *,
     method: str = "normalized",
     guard: bool = True,
+    ruleset: RuleSet = DEFAULT,
 ) -> dict[str, list[str]]:
     return {
         deduction.deduction_id: match_one(
-            deduction, agreements, method=method, guard=guard
+            deduction, agreements, method=method, guard=guard, ruleset=ruleset
         )
         for deduction in deductions
     }

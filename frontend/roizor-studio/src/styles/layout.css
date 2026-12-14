@@ -586,6 +586,9 @@ h1, h2, h3, h4 { margin: 0; }
 .runs__skip { color: var(--page-muted); flex: none; }
 .runs__err { color: var(--run-err); flex: none; }
 .runs__queued { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 1.5px dashed var(--page-dot); box-sizing: border-box; }
+.runs__note { margin: 4px 0 2px 30px; line-height: 1.45; }
+.pipe-dep { display: block; }
+.pipe-fact { display: contents; }
 
 /* Timeline: a bar per step, from when it started, as long as it took */
 .timeline { display: grid; gap: 4px; }

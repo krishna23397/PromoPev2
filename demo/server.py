@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import os
+import re
 import sys
 import threading
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -28,7 +30,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from shelfguard.agreements import load_agreements  # noqa: E402
+from shelfguard.agreements import (  # noqa: E402
+    load_agreements,
+    parse_terms,
+    view_to_row,
+)
 from shelfguard.csvdata import load_deductions, load_visits, read_rows  # noqa: E402
 from shelfguard.matching import extract_codes  # noqa: E402
 from shelfguard.notes import store_complies, strip_injection  # noqa: E402
@@ -50,6 +56,7 @@ DEFAULTS: dict[str, Any] = {
     "agent_case_cap": 12,
     "agent_step_cap": 6,
     "use_model": False,
+    "data_quality_gate": False,
 }
 
 REASON_TITLES = {
@@ -78,8 +85,9 @@ def _cases() -> list[dict[str, Any]]:
                 "key": f"filed_{reason}",
                 "group": "Filed automatically",
                 "title": title,
-                "test": lambda row, r=reason: row["reason"] == r
-                and row["route"] == "auto_filed",
+                "test": lambda row, r=reason: (
+                    row["reason"] == r and row["route"] == "auto_filed"
+                ),
             }
         )
     for reason, title in REASON_TITLES.items():
@@ -88,8 +96,9 @@ def _cases() -> list[dict[str, Any]]:
                 "key": f"analyst_{reason}",
                 "group": "Needs a person",
                 "title": f"{title}, over the limit",
-                "test": lambda row, r=reason: row["reason"] == r
-                and row["route"] == "analyst",
+                "test": lambda row, r=reason: (
+                    row["reason"] == r and row["route"] == "analyst"
+                ),
             }
         )
     cases += [
@@ -104,6 +113,35 @@ def _cases() -> list[dict[str, Any]]:
             "group": "Needs a person",
             "title": "No such deal",
             "test": lambda row: row["finding"] == "no_agreement",
+        },
+        {
+            "key": "review_data",
+            "group": "Needs a person",
+            "title": "REVIEW DATA (gate held it)",
+            "test": lambda row: row["route"] == "review_data",
+        },
+        {
+            "key": "dq_flag",
+            "group": "Data quality",
+            "title": "Rests on data with an issue",
+            "test": lambda row: bool(row.get("data_quality")),
+        },
+        {
+            "key": "sales_signal",
+            "group": "Data quality",
+            "title": "Sales contradict the visits",
+            "test": lambda row: any(
+                s.startswith("sales_") or s.startswith("no_sales")
+                for s in row.get("signals", [])
+            ),
+        },
+        {
+            "key": "agent_flag",
+            "group": "Data quality",
+            "title": "Agent disagrees with the rule",
+            "test": lambda row: any(
+                s.startswith("agent_disagrees") for s in row.get("signals", [])
+            ),
         },
         {
             "key": "valid",
@@ -186,6 +224,8 @@ class Job:
         self.log: list[str] = []
         self.error = ""
         self.seed: int | None = None
+        # Set when a run was not started because the same run already finished.
+        self.already: dict[str, Any] | None = None
 
     def snapshot(self) -> dict:
         return {
@@ -193,6 +233,7 @@ class Job:
             "log": self.log[-40:],
             "error": self.error,
             "seed": self.seed,
+            "already": self.already,
         }
 
 
@@ -241,7 +282,10 @@ def _facts(data_dir: Path) -> dict[str, Any]:
         for path in sorted(folder.glob("*.md")):
             files[path.stem.split("_")[0].upper()].append(path.stem)
     deductions = (
-        {item.deduction_id: item for item in load_deductions(data_dir / "deductions.csv")}
+        {
+            item.deduction_id: item
+            for item in load_deductions(data_dir / "deductions.csv")
+        }
         if (data_dir / "deductions.csv").exists()
         else {}
     )
@@ -287,7 +331,9 @@ def _guarded_text(text: str) -> tuple[str, bool]:
 
 def _load(data_dir: Path, results_path: Path) -> dict:
     meta_path = data_dir / "meta.json"
-    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    meta = (
+        json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    )
     deductions: dict[str, dict] = {}
     csv_path = data_dir / "deductions.csv"
     if csv_path.exists():
@@ -314,6 +360,10 @@ def _load(data_dir: Path, results_path: Path) -> dict:
             "disputable_amount": int(record.get("disputable_amount") or 0),
             "route": record.get("route") or "",
             "evidence": record.get("evidence") or [],
+            "sales_context": record.get("sales_context") or "",
+            "data_quality": record.get("data_quality") or "",
+            "signals": record.get("signals") or [],
+            "analyst_brief": record.get("analyst_brief") or "",
             "retailer_id": source.get("retailer_id", ""),
             "invoice_id": source.get("invoice_id", ""),
             "date": source.get("date", ""),
@@ -505,14 +555,18 @@ def trace(row: dict, facts: dict, limit: int) -> dict[str, Any]:
             {
                 "title": title,
                 "status": status,
-                "detail": details[index] if status != "skip" else "Not checked. An earlier rule already decided.",
+                "detail": details[index]
+                if status != "skip"
+                else "Not checked. An earlier rule already decided.",
             }
         )
 
     if row["route"] == "none":
         route_text = "Earned, so nothing is filed."
     elif row["finding"] in ("no_agreement", "insufficient_evidence"):
-        route_text = "Always goes to a person. The rules cannot decide it from the data."
+        route_text = (
+            "Always goes to a person. The rules cannot decide it from the data."
+        )
     elif row["route"] == "auto_filed":
         route_text = f"Dispute ₹{inr(row['disputable_amount'])} is within the ₹{inr(limit)} limit, so it is filed automatically."
     else:
@@ -662,7 +716,15 @@ def _refresh_score() -> None:
         STATE["score_error"] = ""
     STATE["score"] = scored
     STATE["misses"] = misses
-    STATE["scored_for"] = str(Handler.data_dir)
+    STATE["scored_for"] = _score_stamp(Handler.data_dir)
+
+
+def _score_stamp(data_dir: Path) -> str:
+    """The folder and the results file's time: a new results.json (from make eval or a run) is scored again."""
+
+    results = Handler.results_path
+    stamp = results.stat().st_mtime_ns if results.exists() else 0
+    return f"{data_dir}|{stamp}"
 
 
 # ---------- runs ----------
@@ -686,8 +748,20 @@ def _config(payload: dict) -> dict[str, Any]:
         if not (folder / "deductions.csv").exists():
             raise ValueError(f"{folder} has no deductions.csv")
         config["folder"] = str(folder.resolve())
-    if config["match_method"] not in ("normalized", "literal", "fuzzy"):
-        raise ValueError("match method must be normalized, literal, or fuzzy")
+    if config["match_method"] not in (
+        "normalized",
+        "literal",
+        "fuzzy",
+        "llm",
+        "cascade",
+    ):
+        raise ValueError(
+            "match method must be normalized, literal, fuzzy, llm, or cascade"
+        )
+    if config["match_method"] in ("llm", "cascade") and not config.get("use_model"):
+        raise ValueError(
+            "llm and cascade need the model: tick 'Use the model from .env'"
+        )
     if config["method"] not in ("agent", "rules"):
         raise ValueError("proof method must be agent or rules")
     limit = config["auto_file_limit_inr"]
@@ -697,7 +771,9 @@ def _config(payload: dict) -> dict[str, Any]:
         try:
             config["auto_file_limit_inr"] = int(limit)
         except (TypeError, ValueError):
-            raise ValueError("the filing limit must be a whole number of rupees") from None
+            raise ValueError(
+                "the filing limit must be a whole number of rupees"
+            ) from None
         if config["auto_file_limit_inr"] < 0:
             raise ValueError("the filing limit cannot be negative")
     for name, low in (("agent_case_cap", 0), ("agent_step_cap", 1)):
@@ -708,10 +784,143 @@ def _config(payload: dict) -> dict[str, Any]:
         if config[name] < low or config[name] > 100:
             raise ValueError(f"{name} must be from {low} to 100")
     config["guard_references"] = bool(config["guard_references"])
+    config["data_quality_gate"] = bool(config["data_quality_gate"])
     config["use_model"] = bool(config["use_model"])
     if config["use_model"] and not _model_provider():
-        raise ValueError("no model in .env; start the desk with make ui so .env is loaded")
+        raise ValueError(
+            "no model in .env; start the desk with make ui so .env is loaded"
+        )
     return config
+
+
+_CHAT_MODEL: dict[str, Any] = {}
+
+
+def _chat_model():
+    """One model for the chat, built once from .env, with its own budget."""
+
+    if "model" not in _CHAT_MODEL:
+        from contract.model import make_model
+
+        _CHAT_MODEL["model"] = make_model(role="chat")
+    return _CHAT_MODEL["model"]
+
+
+def _model_labels() -> dict[str, str]:
+    """Which deployment each task uses ("" = offline). Labels only, never settings."""
+    from contract.model import ROLES, model_label
+
+    return {
+        "default": model_label(),
+        **{role: model_label(role=role) for role in ROLES},
+    }
+
+
+_VISITS: dict[str, Any] = {"stamp": None, "value": None}
+
+
+def _visits_review(data_dir: Path, results_path: Path, review: Any) -> dict[str, Any]:
+    """Store visits against the till, read again only when a file it reads changed."""
+    files = [
+        data_dir / name
+        for name in (
+            "visits.csv",
+            "sales_weekly.csv",
+            "products.csv",
+            "stores.csv",
+            "deductions.csv",
+        )
+    ]
+    files += [results_path, data_dir / "agreements"]
+    stamp = (
+        str(data_dir),
+        *(path.stat().st_mtime_ns if path.exists() else 0 for path in files),
+    )
+    if _VISITS["stamp"] != stamp:
+        _VISITS["value"] = review(data_dir, ROOT, results_path)
+        _VISITS["stamp"] = stamp
+    return _VISITS["value"]
+
+
+# ---------- the same run twice ----------
+
+LAST_RUN = ROOT / "runs" / "desk_last_run.json"
+# Code and settings that decide what a run does; a change to any of them is a new run.
+_RUN_INPUTS = ("blocks", "shelfguard", "contract", "usecase")
+_GENERATOR = ("data/generate.py", "data/generator.yaml", "data/quality_plants.py")
+# Written by the run itself, or the answer key: never part of what the run reads.
+_NOT_INPUT = {"graph.json", "_key", "__pycache__"}
+
+
+def _input_files(folder: Path) -> list[Path]:
+    return sorted(
+        path
+        for path in folder.rglob("*")
+        if path.is_file()
+        and not _NOT_INPUT.intersection(path.relative_to(folder).parts)
+    )
+
+
+def run_fingerprint(config: dict[str, Any]) -> str:
+    """One hash of everything a run depends on: its settings, the models of each task,
+    the data it reads (or the seed and generator), and the code and rules.
+
+    Two runs with the same fingerprint give the same results and the same model
+    requests, so the second one is not started.
+    """
+    digest = hashlib.sha256()
+    settings = {key: config.get(key) for key in DEFAULTS}
+    digest.update(
+        json.dumps(
+            {"settings": settings, "models": _model_labels()},
+            sort_keys=True,
+            default=str,
+        ).encode()
+    )
+    files: list[tuple[str, Path]] = []
+    for name in _RUN_INPUTS:
+        files += [
+            (_relative(path), path)
+            for path in _input_files(ROOT / name)
+            if path.suffix in (".py", ".yaml", ".yml", ".json")
+        ]
+    if config.get("source") == "generate":
+        files += [(name, ROOT / name) for name in _GENERATOR if (ROOT / name).exists()]
+    else:
+        folder = Path(str(config.get("folder") or ""))
+        files += [
+            ("data/" + path.relative_to(folder).as_posix(), path)
+            for path in _input_files(folder)
+        ]
+    for name, path in files:
+        digest.update(
+            name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest()
+        )
+    return digest.hexdigest()
+
+
+def _last_run() -> dict[str, Any] | None:
+    try:
+        return json.loads(LAST_RUN.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _already_finished(fingerprint: str) -> dict[str, Any] | None:
+    """The last run, when it had this fingerprint and its results are still on screen."""
+    last = _last_run()
+    if (
+        not last
+        or last.get("fingerprint") != fingerprint
+        or last.get("status") != "done"
+    ):
+        return None
+    if (
+        not Handler.results_path.exists()
+        or not Path(str(last.get("data_dir", ""))).is_dir()
+    ):
+        return None
+    return last
 
 
 def _model_provider() -> str:
@@ -739,31 +948,61 @@ def _run_job(config: dict[str, Any]) -> None:
             data_dir = Path(config["folder"])
             JOB.log.append(f"Using the data in {data_dir}.")
         model = None
+        models = None
         if config["use_model"]:
-            from contract.model import make_model
+            from contract.model import make_models
 
-            model = make_model()
-            JOB.log.append(f"Model on: agent rechecks at most {config['agent_case_cap']} lines.")
+            models = make_models()
+            model = models["default"] if models else None
+        if models:
+            JOB.log.append(
+                f"Model on: the agent ({models['agent'].label}) rechecks at most "
+                f"{config['agent_case_cap']} lines"
+                + (
+                    f"; matching uses {models['match'].label}."
+                    if config["match_method"] in ("llm", "cascade")
+                    else "; matching is rules only, no model."
+                )
+            )
         JOB.state = "running"
-        JOB.log.append("Running every block. This is a dry run, so the outbox stays empty.")
+        JOB.log.append(
+            "Running every block. This is a dry run, so the outbox stays empty."
+        )
+        from shelfguard.rules_config import load_rules, step_overrides
         from usecase.run import run_usecase
 
-        proof: dict[str, Any] = {
-            "method": config["method"],
-            "agent_case_cap": config["agent_case_cap"],
-            "agent_step_cap": config["agent_step_cap"],
-        }
+        overrides = step_overrides(load_rules(ROOT), has_model=model is not None)
+        proof: dict[str, Any] = overrides["proof"]
+        proof.update(
+            {
+                "method": config["method"],
+                "agent_case_cap": config["agent_case_cap"],
+                "agent_step_cap": config["agent_step_cap"],
+                "data_quality_gate": config["data_quality_gate"],
+            }
+        )
         if config["auto_file_limit_inr"] is not None:
             proof["auto_file_limit_inr"] = config["auto_file_limit_inr"]
+        JOB.log.append(
+            "Data-quality gate "
+            + (
+                "ON: lines resting on bad data go to REVIEW DATA."
+                if config["data_quality_gate"]
+                else "off: every row is allowed, issues are highlighted."
+            )
+        )
         run = run_usecase(
             USECASE,
             data_dir=data_dir,
             dry_run=True,
             model=model,
+            models=models,
             unattended=True,
             results_out=Handler.results_path,
             overrides={
+                "quality": overrides["quality"],
                 "matched": {
+                    **overrides["matched"],
                     "match_method": config["match_method"],
                     "guard_references": config["guard_references"],
                 },
@@ -772,12 +1011,27 @@ def _run_job(config: dict[str, Any]) -> None:
             log=lambda line: JOB.log.append(line),
         )
         record = run.record
-        STATE["config"] = config
+        calls = [
+            call
+            for step in record.steps
+            if step.record
+            for call in step.record.model_calls
+        ]
+        cached = sum(1 for call in calls if call.cached)
+        if calls:
+            JOB.log.append(
+                f"Model: {len(calls) - cached} new calls (${record.total_cost_usd:.4f}), "
+                f"{cached} answered from the cache (no tokens, $0)."
+            )
+        STATE["config"] = {
+            key: value for key, value in config.items() if not key.startswith("_")
+        }
         STATE["run"] = {
             "status": record.status,
             "error": record.error,
             "model": record.model,
             "model_calls": record.total_model_calls,
+            "cached_calls": cached,
             "cost_usd": round(record.total_cost_usd, 4),
             "steps": [
                 {
@@ -795,9 +1049,12 @@ def _run_job(config: dict[str, Any]) -> None:
         Handler.data_dir = data_dir
         _refresh_score()
         JOB.state = "done"
+        _remember_run(config, data_dir)
         scored = STATE["score"]
         if scored is None:
-            JOB.log.append("Done. No answer key in this folder, so the run is not scored.")
+            JOB.log.append(
+                "Done. No answer key in this folder, so the run is not scored."
+            )
         else:
             JOB.log.append(
                 f"Done. {'PASS' if scored['passed'] else 'FAIL'}; {len(STATE['misses'])} lines differ from the key."
@@ -806,8 +1063,35 @@ def _run_job(config: dict[str, Any]) -> None:
         JOB.state = "error"
         JOB.error = str(exc)
         JOB.log.append(str(exc))
+        LAST_RUN.unlink(
+            missing_ok=True
+        )  # the results on screen are no longer that run's
     finally:
         JOB.lock.release()
+
+
+def _remember_run(config: dict[str, Any], data_dir: Path) -> None:
+    """Keep what the finished run was, so the same run is not started again."""
+    try:
+        LAST_RUN.parent.mkdir(parents=True, exist_ok=True)
+        LAST_RUN.write_text(
+            json.dumps(
+                {
+                    "fingerprint": config.get("_fingerprint")
+                    or run_fingerprint(config),
+                    "status": "done",
+                    "finished_at": datetime.now().isoformat(timespec="seconds"),
+                    "config": {key: config[key] for key in DEFAULTS},
+                    "data_dir": str(data_dir),
+                    "run": STATE["run"],
+                    "log": JOB.log[-40:],
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
 
 
 # ---------- views ----------
@@ -831,7 +1115,7 @@ def overview(loaded: dict) -> dict:
     rows = loaded["rows"]
     meta = loaded["meta"]
     data_dir = Handler.data_dir
-    if STATE["scored_for"] != str(data_dir):
+    if STATE["scored_for"] != _score_stamp(data_dir):
         _refresh_score()
     filed = [row for row in rows if row["route"] == "auto_filed"]
     missed = {item["deduction_id"] for item in STATE["misses"]}
@@ -884,6 +1168,7 @@ def overview(loaded: dict) -> dict:
         "filed_inr": sum(row["disputable_amount"] for row in filed),
         "analyst": sum(1 for row in rows if row["route"] == "analyst"),
         "analyst_inr": sum(row["amount"] for row in rows if row["route"] == "analyst"),
+        "review_data": sum(1 for row in rows if row["route"] == "review_data"),
         "valid": sum(1 for row in rows if row["route"] == "none"),
         "valid_inr": sum(row["amount"] for row in rows if row["route"] == "none"),
         "scored": bool(rows),
@@ -901,6 +1186,263 @@ def overview(loaded: dict) -> dict:
             "amount": rows[0]["amount"],
             "reference_text": rows[0]["reference_text"],
         },
+    }
+
+
+_AGREEMENT_ID = re.compile(r"^A\d{3,4}$")
+
+
+def _effective_terms(data_dir: Path) -> dict[str, dict[str, str]]:
+    """Agreement id -> its terms after amendments, as the pipeline reads them."""
+
+    stores = (
+        read_rows(data_dir / "stores.csv")
+        if (data_dir / "stores.csv").is_file()
+        else []
+    )
+    folder = data_dir / "agreements"
+    if not folder.is_dir():
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    for view in load_agreements(folder, stores):
+        row = view_to_row(view)
+        out[view.agreement_id] = {
+            key: str(value)
+            for key, value in row.items()
+            if key not in ("file_for", "quotes")
+        }
+    return out
+
+
+def _agreement_files(data_dir: Path) -> dict[str, list[Path]]:
+    """Agreement id -> its files, base first, then amendments in order."""
+
+    folder = data_dir / "agreements"
+    grouped: dict[str, list[Path]] = defaultdict(list)
+    if not folder.is_dir():
+        return {}
+    for path in sorted(folder.glob("*.md")):
+        grouped[path.stem.split("_amend_")[0]].append(path)
+    for files in grouped.values():
+        files.sort(
+            key=lambda item: (item.stem != item.stem.split("_amend_")[0], item.stem)
+        )
+    return dict(sorted(grouped.items()))
+
+
+def _retailer_names(data_dir: Path) -> dict[str, str]:
+    path = data_dir / "retailers.csv"
+    if not path.exists():
+        return {}
+    return {row["retailer_id"]: row.get("name", "") for row in read_rows(path)}
+
+
+_STEP_REF = re.compile(r"^\$(\w+)\.(\w+)$")
+
+
+def _latest_run_record() -> dict[str, Any] | None:
+    """The newest runs/<timestamp>.json this use case wrote, or None."""
+    runs = sorted((ROOT / "runs").glob("*.json"), reverse=True)
+    for path in runs[:20]:
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if record.get("usecase") == "shelfguard":
+            return record
+    return None
+
+
+def pipeline_spec() -> dict[str, Any]:
+    """The chain the desk runs, for the Studio canvas: every step of usecase.yaml
+    with its block's manifest, its settings as the next run uses them (manifest
+    defaults, then usecase.yaml, then usecase/rules.yaml), the steps it depends
+    on (a `$step.output` input, or a table an earlier step writes and it reads)
+    and how it went in the latest run."""
+    import yaml
+
+    from shelfguard.rules_config import load_rules, step_overrides
+
+    usecase = yaml.safe_load(USECASE.read_text(encoding="utf-8"))
+    overrides = step_overrides(load_rules(ROOT), has_model=False)
+    record = _latest_run_record()
+    last = {s["step_id"]: s for s in (record or {}).get("steps", [])}
+    writers: dict[str, str] = {}
+    steps: list[dict[str, Any]] = []
+    labels = _model_labels()
+    for step in usecase.get("steps", []):
+        block = step.get("block")
+        if not block:
+            continue
+        folder = ROOT / usecase.get("blocks_dir", "blocks") / block
+        manifest = yaml.safe_load(
+            (folder / "manifest.yaml").read_text(encoding="utf-8")
+        )
+        declared = manifest.get("settings") or {}
+        settings = {key: spec.get("default") for key, spec in declared.items()}
+        settings.update(step.get("settings") or {})
+        settings.update(overrides.get(step["id"], {}))
+        after: list[dict[str, str]] = []
+        for name, ref in (step.get("inputs") or {}).items():
+            m = _STEP_REF.match(str(ref))
+            if m:
+                after.append({"step": m.group(1), "via": f"{m.group(2)} -> {name}"})
+        for need in manifest.get("data_needed") or []:
+            writer = writers.get(str(need))
+            if (
+                writer
+                and writer != step["id"]
+                and not any(a["step"] == writer for a in after)
+            ):
+                after.append({"step": writer, "via": str(need)})
+        for target in manifest.get("writes") or []:
+            writers.setdefault(str(target), step["id"])
+        ran = last.get(step["id"])
+        steps.append(
+            {
+                "id": step["id"],
+                "block": block,
+                "version": manifest.get("version", ""),
+                "description": " ".join(str(manifest.get("description", "")).split()),
+                "reads": manifest.get("data_needed") or [],
+                "writes": manifest.get("writes") or [],
+                "inputs": [i["name"] for i in manifest.get("inputs") or []],
+                "outputs": [o["name"] for o in manifest.get("outputs") or []],
+                "needs_approval": bool(manifest.get("needs_approval")),
+                "model_role": step.get("model_role"),
+                "model": labels.get(step.get("model_role") or "default", "")
+                if step.get("model_role")
+                else "",
+                "settings": settings,
+                "setting_notes": {
+                    key: " ".join(str(spec.get("description", "")).split())
+                    for key, spec in declared.items()
+                },
+                "after": after,
+                "files": {
+                    "code": f"blocks/{block}/block.py",
+                    "manifest": f"blocks/{block}/manifest.yaml",
+                    "test": f"blocks/{block}/test_block.py",
+                },
+                "last": None
+                if ran is None
+                else {
+                    "status": ran.get("status"),
+                    "seconds": round(float(ran.get("seconds") or 0), 3),
+                    "error": ran.get("error"),
+                    "notes": ((ran.get("record") or {}).get("notes") or [])[:6],
+                    "writes": [
+                        {
+                            "target": w.get("target"),
+                            "rows": w.get("rows"),
+                            "kind": w.get("kind"),
+                        }
+                        for w in ((ran.get("record") or {}).get("writes") or [])[:8]
+                    ],
+                    "model_calls": len(
+                        (ran.get("record") or {}).get("model_calls") or []
+                    ),
+                    "cached_calls": sum(
+                        1
+                        for call in (ran.get("record") or {}).get("model_calls") or []
+                        if call.get("cached")
+                    ),
+                },
+            }
+        )
+    return {
+        "usecase": "usecase/usecase.yaml",
+        "rules": "usecase/rules.yaml",
+        "name": usecase.get("name", ""),
+        "description": usecase.get("description", ""),
+        "steps": steps,
+        "last_run": None
+        if record is None
+        else {
+            "run_id": record.get("run_id"),
+            "started_at": record.get("started_at"),
+            "finished_at": record.get("finished_at"),
+            "status": record.get("status"),
+            "data_dir": record.get("data_dir"),
+            "dry_run": record.get("dry_run"),
+            "model": record.get("model"),
+        },
+    }
+
+
+def agreements_index(data_dir: Path, rows: list[dict]) -> list[dict]:
+    cited: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        for agreement_id in row["agreement_ids"]:
+            cited[agreement_id].append(row)
+    names = _retailer_names(data_dir)
+    effective = _effective_terms(data_dir)
+    out = []
+    for agreement_id, files in _agreement_files(data_dir).items():
+        base = (
+            files[0].read_text(encoding="utf-8")
+            if files[0].stem == agreement_id
+            else ""
+        )
+        # Terms after amendments, from the same standardized reader the pipeline uses.
+        terms = effective.get(agreement_id) or parse_terms(base)[0]
+        lines = cited.get(agreement_id, [])
+        out.append(
+            {
+                "agreement_id": agreement_id,
+                "files": [path.stem for path in files],
+                "has_base": bool(base),
+                "retailer_id": terms.get("retailer_id", ""),
+                "retailer": names.get(terms.get("retailer_id", ""), ""),
+                "promo_code": terms.get("promo_code", ""),
+                "mechanic": terms.get("mechanic", ""),
+                "start_date": terms.get("start_date", ""),
+                "end_date": terms.get("end_date", ""),
+                "monthly_fee_inr": terms.get("monthly_fee_inr", ""),
+                "deductions": len(lines),
+                "disputable_inr": sum(row["disputable_amount"] for row in lines),
+            }
+        )
+    return out
+
+
+def agreement_detail(
+    data_dir: Path, rows: list[dict], agreement_id: str
+) -> dict | None:
+    if not _AGREEMENT_ID.match(agreement_id):
+        return None
+    files = _agreement_files(data_dir).get(agreement_id)
+    if not files:
+        return None
+    lines = [row for row in rows if agreement_id in row["agreement_ids"]]
+    return {
+        "agreement_id": agreement_id,
+        "documents": [
+            {
+                "file": path.stem,
+                "text": path.read_text(encoding="utf-8"),
+                "terms": parse_terms(path.read_text(encoding="utf-8"))[0],
+            }
+            for path in files
+        ],
+        "deductions": [
+            {
+                key: row[key]
+                for key in (
+                    "deduction_id",
+                    "retailer_id",
+                    "amount",
+                    "finding",
+                    "reason",
+                    "disputable_amount",
+                    "route",
+                    "period_start",
+                )
+                if key in row
+            }
+            for row in lines
+        ],
+        "disputable_inr": sum(row["disputable_amount"] for row in lines),
     }
 
 
@@ -996,10 +1538,58 @@ class Handler(BaseHTTPRequestHandler):
                     "defaults": DEFAULTS,
                     "current": STATE["config"],
                     "model_provider": _model_provider(),
+                    "models": _model_labels(),
                     "data_dir": _relative(Handler.data_dir),
                     "demo_data": _relative(DEMO_DATA),
                 },
             )
+            return
+        if parsed.path == "/api/metrics":
+            from shelfguard.assistant.engine import dashboard
+
+            self._json(200, dashboard(ROOT))
+            return
+        if parsed.path.startswith("/api/trace/"):
+            from shelfguard.assistant.memory import Memory
+
+            trace_id = parsed.path.rsplit("/", 1)[-1][:20]
+            self._json(
+                200, Memory(ROOT / "research" / "promo_memory.sqlite").trace(trace_id)
+            )
+            return
+        if parsed.path == "/api/quality":
+            from shelfguard.quality import review_data
+
+            try:
+                report = review_data(self.data_dir, ROOT)
+            except (OSError, csv.Error, ValueError) as exc:
+                self._json(409, {"error": str(exc)})
+                return
+            report["issues"] = report["issues"][:400]
+            self._json(200, report)
+            return
+        if parsed.path == "/api/visits":
+            from shelfguard.visits import review_visits
+
+            try:
+                self._json(
+                    200, _visits_review(self.data_dir, self.results_path, review_visits)
+                )
+            except (OSError, csv.Error, ValueError) as exc:
+                self._json(409, {"error": str(exc)})
+            return
+        if parsed.path == "/api/benchmark":
+            path = ROOT / "research" / "benchmark.json"
+            self._json(
+                200,
+                json.loads(path.read_text(encoding="utf-8")) if path.exists() else {},
+            )
+            return
+        if parsed.path == "/api/rules":
+            from shelfguard.rules_config import load_rules, version
+
+            rules = load_rules(ROOT)
+            self._json(200, {"rules": rules, "version": version(rules)})
             return
         try:
             loaded = _load(self.data_dir, self.results_path)
@@ -1007,7 +1597,32 @@ class Handler(BaseHTTPRequestHandler):
             self._json(409, {"error": "data is being rewritten"})
             return
         if parsed.path == "/api/overview":
-            self._json(200, overview(loaded))
+            payload = overview(loaded)
+            if self.results_path.exists():
+                from datetime import datetime
+
+                payload["results_at"] = datetime.fromtimestamp(
+                    self.results_path.stat().st_mtime
+                ).isoformat(sep=" ", timespec="seconds")
+            self._json(200, payload)
+            return
+        if parsed.path == "/api/agreements":
+            self._json(200, agreements_index(self.data_dir, loaded["rows"]))
+            return
+        if parsed.path.startswith("/api/agreements/"):
+            detail = agreement_detail(
+                self.data_dir, loaded["rows"], parsed.path.rsplit("/", 1)[-1]
+            )
+            if detail is None:
+                self._json(404, {"error": "not found"})
+                return
+            self._json(200, detail)
+            return
+        if parsed.path == "/api/pipeline":
+            self._json(200, pipeline_spec())
+            return
+        if parsed.path == "/api/retailers":
+            self._json(200, _retailer_names(self.data_dir))
             return
         if parsed.path == "/api/misses":
             self._json(200, {"score": STATE["score"], "misses": STATE["misses"]})
@@ -1018,7 +1633,11 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path.startswith("/api/deductions/"):
             deduction_id = parsed.path.rsplit("/", 1)[-1]
             row = next(
-                (item for item in loaded["rows"] if item["deduction_id"] == deduction_id),
+                (
+                    item
+                    for item in loaded["rows"]
+                    if item["deduction_id"] == deduction_id
+                ),
                 None,
             )
             if row is None:
@@ -1029,7 +1648,11 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, csv.Error, KeyError, ValueError) as exc:
                 row["trace_error"] = str(exc)
             row["miss"] = next(
-                (item for item in STATE["misses"] if item["deduction_id"] == deduction_id),
+                (
+                    item
+                    for item in STATE["misses"]
+                    if item["deduction_id"] == deduction_id
+                ),
                 None,
             )
             self._json(200, row)
@@ -1044,18 +1667,35 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": "body must be json"})
             return
         if parsed.path == "/api/chat":
-            from shelfguard.ask import answer
-            from shelfguard.quality import ensure_samples
+            from shelfguard.assistant import answer
 
-            ensure_samples(self.data_dir)
-            result = answer(
-                str(payload.get("question") or ""),
-                str(payload.get("mode") or "ask"),
-                self.data_dir,
-                self.results_path,
-                ROOT,
-            )
+            use_model = bool(payload.get("use_model")) and bool(_model_provider())
+            try:
+                result = answer(
+                    str(payload.get("question") or ""),
+                    str(payload.get("mode") or "ask"),
+                    self.data_dir,
+                    self.results_path,
+                    ROOT,
+                    session=str(payload.get("session") or "desk")[:40],
+                    model=_chat_model() if use_model else None,
+                )
+            except Exception as exc:  # the desk shows the error instead of hanging
+                self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
+                return
             self._json(200, result)
+            return
+        if parsed.path == "/api/rules":
+            from shelfguard.rules_config import set_rule, version
+
+            try:
+                rules = set_rule(
+                    str(payload.get("key") or ""), payload.get("value"), ROOT
+                )
+            except (ValueError, KeyError, TypeError) as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            self._json(200, {"rules": rules, "version": version(rules)})
             return
         if parsed.path != "/api/run":
             self._send(404, b"not found", "text/plain; charset=utf-8")
@@ -1068,8 +1708,47 @@ class Handler(BaseHTTPRequestHandler):
         if not JOB.lock.acquire(blocking=False):
             self._json(409, {"error": "a run is already going"})
             return
+        # A run that uses the model is not repeated: when the run on screen had the same
+        # data, settings, rules, code and models, it is reported as finished instead.
+        fingerprint = run_fingerprint(config) if config["use_model"] else ""
+        last = (
+            _already_finished(fingerprint)
+            if fingerprint and not payload.get("force")
+            else None
+        )
+        if last is not None:
+            when = last["finished_at"].replace("T", " ")
+            run = last.get("run") or {}
+            JOB.state = "done"
+            JOB.error = ""
+            JOB.seed = config["seed"] if config["source"] == "generate" else None
+            JOB.already = {
+                "finished_at": last["finished_at"],
+                "model": run.get("model"),
+                "model_calls": run.get("model_calls", 0),
+                "cost_usd": run.get("cost_usd", 0),
+            }
+            # The notice goes last: the job shows the log's last 40 lines.
+            JOB.log = [
+                *[
+                    line
+                    for line in last.get("log", [])
+                    if not line.startswith(("Already finished", "Not run again"))
+                ][-38:],
+                f"Already finished at {when}: same data, settings, rules, code and models as the run on screen.",
+                "Not run again, so no model tokens were used. Run anyway to repeat it: answers the model already gave come from the cache at $0.",
+            ]
+            STATE["config"] = config
+            if run:
+                STATE["run"] = run
+            Handler.data_dir = Path(last["data_dir"])
+            JOB.lock.release()
+            self._json(200, JOB.snapshot())
+            return
+        config["_fingerprint"] = fingerprint
         JOB.state = "generating" if config["source"] == "generate" else "running"
         JOB.log = ["Starting the run."]
+        JOB.already = None
         JOB.error = ""
         JOB.seed = config["seed"] if config["source"] == "generate" else None
         threading.Thread(target=_run_job, args=(config,), daemon=True).start()
@@ -1079,11 +1758,28 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serve the ShelfGuard desk")
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data" / "out")
-    parser.add_argument("--results", type=Path, default=ROOT / "research" / "results.json")
+    parser.add_argument(
+        "--results", type=Path, default=ROOT / "research" / "results.json"
+    )
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     Handler.data_dir = args.data_dir.resolve()
     Handler.results_path = args.results.resolve()
+    # With a model in .env the desk starts with it on; the switch on the Run page turns it off.
+    DEFAULTS["use_model"] = bool(_model_provider())
+    # Started on a real data folder (not the demo one): runs use that folder by default.
+    if (
+        Handler.data_dir != DEMO_DATA.resolve()
+        and (Handler.data_dir / "deductions.csv").is_file()
+    ):
+        DEFAULTS["source"] = "folder"
+        DEFAULTS["folder"] = str(Handler.data_dir)
+    STATE["config"] = dict(DEFAULTS)
+    labels = _model_labels()
+    if labels["default"]:
+        print(
+            "Models: " + ", ".join(f"{task}={label}" for task, label in labels.items())
+        )
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"ShelfGuard desk  http://127.0.0.1:{args.port}")
     print(f"Reading {args.data_dir} and {args.results}")

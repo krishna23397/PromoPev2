@@ -4,8 +4,12 @@ version: 1.0.0
 description: >
   Applies the finding rules in order: no agreement, duplicate, outside dates,
   wrong stores, too few visits, below compliance, over the fee, otherwise valid.
-  When a model is configured, an agent rechecks a few lines. The rule finding
-  is the one that is kept.
+  Thresholds, phrases and the check order come from the rules setting. Joins
+  the sales lift as supporting evidence and flags months where the till and the
+  visits disagree. With the data-quality gate on, a line resting on bad data
+  goes to REVIEW DATA. For every line a person must see, an investigation agent
+  (model configured) or the rule trace (no model) writes the analyst brief. The
+  rule finding is the one that is kept.
 use_when:
   - Each deduction has been matched and must be judged against the agreement and the visits.
 not_for:
@@ -13,11 +17,15 @@ not_for:
 inputs:
   - name: matches
     type: list[Match]
+  - name: quality_issues
+    type: list[QualityIssue]
 outputs:
   - name: decisions
     type: list[Decision]
   - name: agent_checks
     type: int
+  - name: agent
+    type: AgentStats
   - name: summary
     type: str
 data_needed:
@@ -25,22 +33,38 @@ data_needed:
   - raw.visits
   - raw.stores
   - documents:agreements
+  - clean.agreements
+  - clean.incomplete_agreements
+  - kpi.sales_lift
+  - kpi.links
   - meta.json params.auto_file_limit_inr
 writes: []
 needs_approval: false
 settings:
   method:
     default: agent
-    description: agent or rules. With no model, agent does no calls and the rules decide.
+    description: agent or rules. The rules always decide; agent writes analyst briefs with the model. With no model, briefs come from the rule trace.
   agent_case_cap:
     default: 12
-    description: How many non-valid lines the agent may recheck.
+    description: How many lines (routed to a person) the agent may investigate.
   agent_step_cap:
     default: 6
     description: Tool steps allowed on one line.
+  date_order:
+    default: DMY
+    description: How a slash date in an agreement is read, DMY or MDY.
   auto_file_limit_inr:
     default: null
     description: Largest dispute filed without a person. Empty uses meta.json params.auto_file_limit_inr.
+  rules:
+    default: {}
+    description: Finding rules (usecase/rules.yaml findings). Empty is the statement's rules.
+  data_quality_gate:
+    default: false
+    description: true holds a line resting on a held data-quality issue for REVIEW DATA.
+  hold_severities:
+    default: [error]
+    description: Issue severities the gate holds.
 use_case_types:
   - process_automation
   - decision_intelligence

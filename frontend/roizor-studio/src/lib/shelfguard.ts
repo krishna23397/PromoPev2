@@ -1,0 +1,549 @@
+/*
+ * ShelfGuard's data: the Python desk API (demo/server.py, proxied at /api by vite.config.ts), its types, the hooks that
+ * read it, the run job, number formats, and the workspace menu – its places, and the order you've dragged them into.
+ *
+ * Nothing here decides a finding. The rules run in Python; this file only reads what they produced.
+ */
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+/* ---------- Types: what the API returns ---------- */
+
+export type Route = "auto_filed" | "analyst" | "review_data" | "none";
+
+export type Score = {
+  match_accuracy: number;
+  match_hits: number;
+  with_agreement: number;
+  finding_accuracy: number;
+  finding_hits: number;
+  planted: number;
+  auto_rate: number;
+  auto_hits: number;
+  valid_filed: number;
+  evidence_gaps: number;
+  passed: boolean;
+};
+
+export type RunConfig = {
+  source: "generate" | "folder";
+  seed: number;
+  folder: string;
+  match_method: "normalized" | "literal" | "fuzzy" | "llm" | "cascade";
+  guard_references: boolean;
+  auto_file_limit_inr: number | null;
+  method: "rules" | "agent";
+  agent_case_cap: number;
+  agent_step_cap: number;
+  use_model: boolean;
+  data_quality_gate: boolean;
+  /** Start it even when the same run already finished (repeated model answers then come from the cache) */
+  force?: boolean;
+};
+/** Which deployment each task uses, "" when offline */
+export type ModelLabels = { default: string; agent: string; match: string; chat: string; judge: string };
+/** Model name without the provider: "azure:gpt-6.2-sol" -> "gpt-6.2-sol" */
+export const modelName = (label: string | undefined) => (label ?? "").replace(/^[^:]+:/, "");
+
+export type CaseGroup = { key: string; group: string; title: string; count: number; example: string | null };
+
+export type Overview = {
+  seed: number | null;
+  as_of_date: string;
+  limit: number;
+  data_dir: string;
+  deductions: number;
+  visits: number;
+  sales: number;
+  agreements: number;
+  filed: number;
+  filed_inr: number;
+  analyst: number;
+  analyst_inr: number;
+  review_data: number;
+  valid: number;
+  valid_inr: number;
+  scored: boolean;
+  cases: CaseGroup[];
+  score: Score | null;
+  score_error: string;
+  missed: number;
+  config: RunConfig;
+  run: { status: string; error: string | null; model: string; model_calls: number; cost_usd: number; steps: { step_id: string; block: string; status: string; seconds: number }[]; data_dir: string } | null;
+  model_provider: string;
+};
+
+export type DeductionRow = {
+  deduction_id: string;
+  agreement_ids: string[];
+  finding: string;
+  reason: string;
+  disputable_amount: number;
+  route: Route;
+  amount: number;
+  retailer_id: string;
+  missed: boolean;
+};
+
+export type Check = { title: string; status: "pass" | "fail" | "skip" | string; detail: string };
+export type Terms = {
+  agreement_id: string;
+  files: string[];
+  retailer_id: string;
+  promo_code: string;
+  mechanic: string;
+  dates: string;
+  fee: number;
+  threshold_pct: number;
+  shelf_share?: number | null;
+  stores: string[];
+  changed: Record<string, string>;
+};
+export type VisitRow = { visit_id: string; store_id: string; date: string; display: boolean | null; shelf: number | null; price: boolean | null; out_of_stock: boolean | null; notes: string; cited: boolean };
+
+export type DeductionDetail = DeductionRow & {
+  evidence: { source: string; id: string; quote: string | null }[];
+  sales_context: string;
+  data_quality: string;
+  signals: string[];
+  analyst_brief: string;
+  invoice_id: string;
+  date: string;
+  period_start: string;
+  period_end: string;
+  stores_cited: string;
+  reference_text: string;
+  injection: boolean;
+  matched_by: string;
+  story: string;
+  checks: Check[];
+  route_text: string;
+  terms: Terms[];
+  visits: VisitRow[];
+  visit_total: number;
+  sales_units: number;
+  unknown_shops: string[];
+  cleaned_note: string | null;
+  miss: { expected: Record<string, unknown>; got: Record<string, unknown> } | null;
+};
+
+export type AgreementSummary = {
+  agreement_id: string;
+  files: string[];
+  has_base: boolean;
+  retailer_id: string;
+  retailer: string;
+  promo_code: string;
+  mechanic: string;
+  start_date: string;
+  end_date: string;
+  monthly_fee_inr: string;
+  deductions: number;
+  disputable_inr: number;
+};
+
+export type AgreementDetail = {
+  agreement_id: string;
+  documents: { file: string; text: string; terms: Record<string, string> }[];
+  deductions: { deduction_id: string; retailer_id: string; amount: number; finding: string; reason: string; disputable_amount: number; route: Route; period_start?: string }[];
+  disputable_inr: number;
+};
+
+export type QualityIssue = {
+  file: string;
+  line: number | null;
+  id: string;
+  kind: string;
+  severity: "error" | "warn" | "info";
+  detail: string;
+  impact: string;
+  agreement_ids: string;
+  store_id: string;
+  month: string;
+  route: string;
+};
+export type Quality = {
+  gate: "on" | "off";
+  route: string;
+  note: string;
+  issues: QualityIssue[];
+  summary: { file: string; kind: string; severity: string; count: number; impact: string }[];
+};
+
+export type Metrics = {
+  questions: number;
+  by_mode: Record<string, number>;
+  planners: Record<string, number>;
+  latency_ms: { p50: number; p95: number; max: number };
+  model_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  cache_hit_rate: number;
+  refused: number;
+  ungrounded: number;
+  guard_events: number;
+  tools: Record<string, number>;
+  recent: Record<string, unknown>[];
+};
+
+export type BenchmarkMethod = {
+  method: string;
+  ran: boolean;
+  why?: string;
+  match_accuracy?: number;
+  finding_accuracy?: number;
+  valid_filed?: number;
+  passed?: boolean;
+  wall_s?: number;
+  cpu_s?: number;
+  cpu_pct?: number;
+  peak_mb?: number;
+  ms_per_line?: number;
+  model_calls?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  cost_usd?: number;
+  failure_modes?: Record<string, number>;
+  misses?: number;
+};
+export type Benchmark = {
+  deductions?: number;
+  model?: string | null;
+  machine?: { python: string; platform: string; cpus: number };
+  methods?: BenchmarkMethod[];
+  best?: string;
+  recovery?: Record<string, unknown>[] | Record<string, unknown>;
+  judge?: Record<string, unknown> | null;
+};
+
+export type Rules = { rules: Record<string, unknown>; version: string };
+
+export type ChatChart = { type: "bar" | "scatter"; x: string; y: string; label?: string; id?: string; points?: Record<string, unknown>[] };
+export type ChatAnswer = {
+  mode: "ask" | "inspect";
+  title: string;
+  text: string;
+  rows: Record<string, unknown>[];
+  chart: ChatChart | null;
+  citations: { source: string; id: string; quote?: string }[];
+  tools: { tool: string; args: Record<string, unknown>; ms: number; rows: number; cached: boolean }[];
+  refused: boolean;
+  metrics: { planner: string; latency_ms: number; model_calls: number; input_tokens: number; output_tokens: number; cost_usd: number; cache_hit: boolean; grounded?: boolean };
+  versions: Record<string, string>;
+  guard: string[];
+  trace_id: string;
+};
+
+/** Set when the run was not started because the same run already finished */
+export type AlreadyFinished = { finished_at: string; model: string | null; model_calls: number; cost_usd: number };
+/* ---------- Store visits against the till ---------- */
+
+export type Citation = { source: string; id: string; quote: string | null };
+export type VisitCheck = { kind: string; label: string; severity: "error" | "warn" | "info"; explain: string; count: number };
+export type FlaggedVisit = {
+  visit_id: string;
+  store_id: string;
+  date: string;
+  agreement_id: string;
+  mechanic: string;
+  display_present: string;
+  promo_price_seen: string;
+  out_of_stock: string;
+  shelf_share_pct: string;
+  rep_notes: string;
+  rep_id: string;
+  problems: { kind: string; detail: string }[];
+  evidence: Citation[];
+  deductions: string[];
+};
+export type VisitsReview = {
+  checks: VisitCheck[];
+  totals: {
+    visits: number;
+    stores_visited: number;
+    flagged: number;
+    out_of_stock_ticked: number;
+    zero_sales_weeks: number;
+    price_cut_weeks: { below_list: number; at_or_above_list: number };
+    deals_with_promo_price: number;
+  };
+  visits: FlaggedVisit[];
+  stock: { agreement_id: string; store_id: string; product_id: string; week: string; units: number; evidence: Citation }[];
+};
+
+export type Job = { state: "idle" | "generating" | "running" | "done" | "failed" | string; log: string[]; error: string; seed: number | null; already?: AlreadyFinished | null };
+/** "14 Dec, 10:42" for the time a run finished */
+export const finishedAt = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/* ---------- Reading the API ---------- */
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+export async function api<T>(path: string, init?: { method?: "GET" | "POST"; body?: unknown }): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: init?.method ?? "GET",
+      cache: "no-store",
+      headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+    });
+  } catch {
+    throw new ApiError("The ShelfGuard API isn't answering. Start it with: python -m uv run python demo/server.py", 0);
+  }
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const msg = (data as { error?: string } | null)?.error;
+    throw new ApiError(msg || (res.status === 404 ? "Not found" : res.status >= 500 ? "The ShelfGuard API isn't answering. Start it with: python -m uv run python demo/server.py" : `Request failed (${res.status})`), res.status);
+  }
+  return data as T;
+}
+
+/* A run (or a rule change) makes everything read again: one counter every reader depends on */
+let version = 0;
+const refreshers = new Set<() => void>();
+export function refreshAll() {
+  version += 1;
+  refreshers.forEach((l) => l());
+}
+function useVersion() {
+  return useSyncExternalStore(
+    (l) => {
+      refreshers.add(l);
+      return () => refreshers.delete(l);
+    },
+    () => version,
+  );
+}
+
+export type Loaded<T> = { data: T | null; error: string; loading: boolean; reload: () => void };
+
+/** GET a path; null skips it. Reads again after every run, and keeps the last data while it does */
+export function useApi<T>(path: string | null): Loaded<T> {
+  const v = useVersion();
+  const [state, setState] = useState<{ data: T | null; error: string; loading: boolean; path: string | null }>({ data: null, error: "", loading: !!path, path });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!path) return;
+    let live = true;
+    setState((s) => ({ data: s.path === path ? s.data : null, error: "", loading: true, path }));
+    api<T>(path)
+      .then((data) => live && setState({ data, error: "", loading: false, path }))
+      .catch((e: Error) => live && setState((s) => ({ data: s.path === path ? s.data : null, error: e.message, loading: false, path })));
+    return () => {
+      live = false;
+    };
+  }, [path, v, tick]);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  return { data: state.path === path ? state.data : null, error: state.error, loading: state.loading, reload };
+}
+
+/* ---------- The run job ---------- */
+
+export const STEPS = [
+  { id: "sources", name: "Load sources" },
+  { id: "agreements", name: "Read deals" },
+  { id: "quality", name: "Data quality" },
+  { id: "links", name: "Link the data" },
+  { id: "kpis", name: "Sales lift" },
+  { id: "matched", name: "Match" },
+  { id: "proof", name: "Check proof" },
+  { id: "filed", name: "File disputes" },
+  { id: "outcomes", name: "Track outcomes" },
+] as const;
+
+export const running = (j: Job | null) => !!j && (j.state === "generating" || j.state === "running");
+
+/** Which steps have finished, read off the log's "[3/9] quality … ok 0.66s" lines */
+export function stepProgress(log: string[]) {
+  const done: Record<string, { status: string; seconds: number }> = {};
+  for (const line of log) {
+    const m = /^\[(\d+)\/(\d+)\]\s+(\S+)\s+\S+\s+(\S+)\s+([\d.]+)s/.exec(line);
+    if (m) done[m[3]] = { status: m[4], seconds: Number(m[5]) };
+  }
+  return done;
+}
+
+/** Polls the job while one runs; when it ends, everything reads again */
+export function useJob() {
+  const [job, setJob] = useState<Job | null>(null);
+  const was = useRef(false);
+  const poll = useCallback(async () => {
+    try {
+      const j = await api<Job>("/api/job");
+      setJob(j);
+      const now = running(j);
+      if (was.current && !now) refreshAll();
+      was.current = now;
+      return now;
+    } catch {
+      return false;
+    }
+  }, []);
+  useEffect(() => {
+    let stop = false;
+    let timer = 0;
+    const loop = async () => {
+      const busy = await poll();
+      if (!stop) timer = window.setTimeout(loop, busy ? 800 : 5000);
+    };
+    loop();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [poll]);
+  const start = useCallback(
+    async (config: Partial<RunConfig>) => {
+      const j = await api<Job>("/api/run", { method: "POST", body: config });
+      was.current = true;
+      setJob(j);
+      window.setTimeout(poll, 400);
+      return j;
+    },
+    [poll],
+  );
+  return { job, start, poll };
+}
+
+/* ---------- Words and numbers ---------- */
+
+const inrFmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+const numFmt = new Intl.NumberFormat("en-IN");
+export const inr = (v: number | null | undefined) => inrFmt.format(Number(v) || 0);
+export const num = (v: number | null | undefined) => numFmt.format(Number(v) || 0);
+/** ₹86.1 L, ₹1.2 Cr: lakh and crore, as Indian finance reads them */
+export function inrShort(v: number) {
+  const a = Math.abs(v);
+  if (a >= 1e7) return `₹${(v / 1e7).toFixed(2)} Cr`;
+  if (a >= 1e5) return `₹${(v / 1e5).toFixed(1)} L`;
+  return inr(v);
+}
+export const pct = (v: number | null | undefined, digits = 1) => `${((Number(v) || 0) * 100).toFixed(digits)}%`;
+
+export const ROUTE_LABEL: Record<string, string> = { auto_filed: "Filed", analyst: "Needs a person", review_data: "Review data", none: "Left alone" };
+export const ROUTE_TONE: Record<string, "success" | "warning" | "danger" | "neutral"> = { auto_filed: "success", analyst: "warning", review_data: "danger", none: "neutral" };
+export const REASON_LABEL: Record<string, string> = {
+  duplicate: "Charged twice",
+  outside_dates: "Outside the dates",
+  wrong_stores: "Wrong shop",
+  below_compliance: "Offer not kept",
+  over_fee: "Took too much",
+  insufficient_evidence: "Too few visits",
+  no_agreement: "No such deal",
+  "": "Earned",
+};
+export const reasonLabel = (r: string) => REASON_LABEL[r] ?? r.replace(/_/g, " ");
+/** The finding in words: its reason when it has one, else what kind of finding it is */
+export const findingLabel = (row: { reason: string; finding: string }) =>
+  row.reason ? reasonLabel(row.reason) : row.finding === "valid" ? "Earned" : reasonLabel(row.finding);
+export const humanize = (k: string) => k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/* ---------- The workspace menu ---------- */
+
+export type SectionId =
+  | "overview"
+  | "analyst"
+  | "review-data"
+  | "deductions"
+  | "disputes"
+  | "agreements"
+  | "visits"
+  | "quality"
+  | "rules"
+  | "run"
+  | "research"
+  | "metrics"
+  | "ask"
+  | "inspect";
+
+export type NavGroupId = "recover" | "data" | "prove" | "assistant";
+export const NAV_GROUPS: { id: NavGroupId; title: string }[] = [
+  { id: "recover", title: "Recover" },
+  { id: "data", title: "Data & rules" },
+  { id: "prove", title: "Run & prove" },
+  { id: "assistant", title: "Assistant" },
+];
+
+const ORDER_KEY = "roizor-shelfguard-menu";
+type Order = Record<NavGroupId, SectionId[]>;
+export const DEFAULT_ORDER: Order = {
+  recover: ["overview", "analyst", "review-data", "deductions", "disputes", "agreements"],
+  data: ["visits", "quality", "rules"],
+  prove: ["run", "research", "metrics"],
+  assistant: ["ask", "inspect"],
+};
+
+function readOrder(): Order {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ORDER_KEY) || "null") as Partial<Order> | null;
+    if (!raw) return DEFAULT_ORDER;
+    // Keep only known places, each once; anything new since the order was saved goes at its group's end
+    const out = {} as Order;
+    for (const g of NAV_GROUPS) {
+      const saved = (raw[g.id] ?? []).filter((id) => DEFAULT_ORDER[g.id].includes(id));
+      out[g.id] = [...new Set([...saved, ...DEFAULT_ORDER[g.id]])];
+    }
+    return out;
+  } catch {
+    return DEFAULT_ORDER;
+  }
+}
+
+let order: Order = readOrder();
+const orderListeners = new Set<() => void>();
+const saveOrder = (next: Order) => {
+  order = next;
+  try {
+    localStorage.setItem(ORDER_KEY, JSON.stringify(next));
+  } catch {
+    /* storage blocked: the order lasts for this visit */
+  }
+  orderListeners.forEach((l) => l());
+};
+
+/** The menu's order: drag a place within its group (or press Alt+↑/↓ on it) to move it; Reset puts it back */
+export function useMenuOrder() {
+  const current = useSyncExternalStore(
+    (l) => {
+      orderListeners.add(l);
+      return () => orderListeners.delete(l);
+    },
+    () => order,
+  );
+  const move = useCallback((group: NavGroupId, from: SectionId, to: SectionId | null, after = false) => {
+    const list = order[group].filter((id) => id !== from);
+    const at = to ? list.indexOf(to) + (after ? 1 : 0) : list.length;
+    list.splice(at < 0 ? list.length : at, 0, from);
+    saveOrder({ ...order, [group]: list });
+  }, []);
+  const step = useCallback((group: NavGroupId, id: SectionId, by: -1 | 1) => {
+    const list = [...order[group]];
+    const i = list.indexOf(id);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    saveOrder({ ...order, [group]: list });
+  }, []);
+  const reset = useCallback(() => saveOrder(DEFAULT_ORDER), []);
+  const custom = JSON.stringify(current) !== JSON.stringify(DEFAULT_ORDER);
+  return { order: current, move, step, reset, custom };
+}
+
+/** /shelfguard/<section>/<id> */
+export function parsePath(path: string): { section: SectionId; id: string | null } {
+  const [, , section, id] = path.split("/");
+  const known: SectionId[] = ["overview", "analyst", "review-data", "deductions", "disputes", "agreements", "visits", "quality", "rules", "run", "research", "metrics", "ask", "inspect"];
+  return { section: known.includes(section as SectionId) ? (section as SectionId) : "overview", id: id ? decodeURIComponent(id) : null };
+}
+export const sectionPath = (section: SectionId, id?: string | null) => `/shelfguard/${section}${id ? `/${encodeURIComponent(id)}` : ""}`;

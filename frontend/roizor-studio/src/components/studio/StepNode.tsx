@@ -32,7 +32,7 @@ export function StageHeader({ number, title, steps }: { number: number; title: s
 }
 
 /** Where a step is in a test run */
-export type RunState = "running" | "done" | "skipped";
+export type RunState = "running" | "done" | "skipped" | "failed";
 
 export type StepNodeProps = {
   type: string;
@@ -59,6 +59,7 @@ export function StepStatus({ needs = [], unset, off, kind, run, runMs }: { needs
   if (run === "running") return <Badge tone="info" dot>Running…</Badge>;
   if (run === "done") return <Badge tone="success" dot>{runMs != null ? `Done · ${fmtMs(runMs)}` : "Done"}</Badge>;
   if (run === "skipped") return <Badge dot className="status-skipped">Skipped</Badge>;
+  if (run === "failed") return <Badge tone="danger" dot>Failed</Badge>;
   if (off) return <Badge>Off</Badge>;
   if (unset) return <Badge tone="danger">Not configured</Badge>;
   if (needs.length) return <Badge tone="warning">Not connected</Badge>;

@@ -17,6 +17,20 @@ make ui DATA_DIR=data/out     # open http://127.0.0.1:8765
   planted traps from the answer key.
 - A line shows the rule checks in order with the numbers behind each one, the deal terms
   after amendments (and which amendment changed them), the evidence, and that month's visits.
+  Lines that need a person also show the analyst brief, any data-quality issue under them,
+  and the sales-lift signals.
+- **Data quality** lists every issue per file with its line, severity and real-world impact,
+  and runs the pipeline with or without the gate. With the gate on, lines resting on bad data
+  go to **REVIEW DATA** instead of being filed.
+- **Technique** shows the benchmark: exact, fuzzy, and with a model, llm and cascade. It covers
+  accuracy, latency, CPU, memory and cost per method, and how each one fails.
+- **AI metrics** shows the chat's latency, cache hit rate, model calls, tokens, cost, and
+  refused and ungrounded answers.
+- **Ask PromoPe** (business) and **Inspect PromoPe** (how it is built) is a chat with
+  suggested questions, charts, tables, the tools each answer called, and citations.
+  Inspect can change a rule (`set data_quality.gate true`). Tick **model** to plan with the
+  model from `.env`; without it, a keyword planner answers with zero model calls.
+- Settings in `usecase/rules.yaml` are applied to every run from the desk.
 
 Anything that helps you show your use case: a Streamlit or Gradio app, a notebook,
 slides, a script that replays a run record, an agent framework (LangChain, CrewAI,
@@ -34,7 +48,7 @@ Rules:
 from pathlib import Path
 from usecase.run import run_usecase
 
-result = run_usecase(Path("usecase/usecase.yaml"), approve="auto")   # dry run
+result = run_usecase(Path("usecase/usecase.yaml"), approve="auto")  # dry run
 for step_id, output in result.outputs.items():
     print(step_id, output.model_dump_json(indent=2)[:500])
 ```

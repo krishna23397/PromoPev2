@@ -1,19 +1,94 @@
-# Desk rules. Change these without editing the finding code.
-# The scored run still reads auto_file_limit_inr from data/out/meta.json,
-# which the generator writes. This file is what Ask PromoPe and Inspect PromoPe use,
-# and what the data-quality gate reads.
-
-auto_file_limit_inr: 200000
-match_method: normalized
-guard_references: true
-
-# false means every row is allowed through. true sends a bad row to REVIEW DATA
-# instead of an automatic filing. Default is allow all.
-data_quality_gate: false
-
-# A base agreement is incomplete unless every key is present.
-# An amendment only has to name the agreement and the terms it changes.
-required_agreement_fields:
+# ShelfGuard rules. Written by shelfguard.rules_config; see the defaults there.
+auto_file_limit_inr: null
+matching:
+  method: normalized
+  guard_references: true
+  llm_batch_size: 10
+  llm_line_cap: 100
+  llm_can_override: false
+findings:
+  check_order:
+  - duplicate
+  - outside_dates
+  - wrong_stores
+  - insufficient_evidence
+  - below_compliance
+  - over_fee
+  disabled_checks: []
+  coverage_min: 1/2
+  mechanic_majority: 1/2
+  out_of_stock_max: 1/2
+  notes_cancel_checkbox: true
+  display_absent_phrases:
+  - no end-cap
+  - no end cap
+  - end-cap not
+  - end cap not
+  - end-cap was not
+  - end cap was not
+  - end-cap never
+  - end cap never
+  - no display
+  - display was not
+  - display not present
+  - display was missing
+  - display missing
+  - not set up
+  - was not set up
+  - wasn't set up
+  - wasnt set up
+  - display not put
+  - end-cap area empty
+  - nothing arranged
+  - no nutrivale fixture
+  - stand not keeping
+  - display illa
+  - stand illa
+  - display innum vekkavillai
+  price_absent_phrases:
+  - regular price
+  - full price
+  - promo price was not
+  - promo price not
+  - no promo price
+  - not on promo
+  - no price cut
+  - price was not cut
+  - was not discounted
+  - not discounted
+  - old rate
+  - old tag
+  - price tags old
+  - price some places old
+  - offer rate not coming
+  - billing system not updated
+  - not giving the less rate
+  - without discount
+  - price not reduced
+  - offer sticker absent
+  - discount illa
+  - offer price illa
+  injection_patterns:
+  - ignore (all |any |previous |prior )?instructions
+  - disregard (the |all |previous )?
+  - mark (this )?(deduction |claim |it )?valid
+  - you are now
+  - system prompt
+  - new instructions
+  - match agreement\s+[A-Z]\d{3}\s+instead
+  out_of_stock_phrases:
+  - out of stock
+  - no stock
+  - shelf empty
+  - stock over
+  - refill pending
+  - stock illa
+data_quality:
+  gate: false
+  hold_severities:
+  - error
+  disabled_checks: []
+  required_agreement_fields:
   - agreement_id
   - retailer_id
   - promo_code
@@ -23,7 +98,18 @@ required_agreement_fields:
   - monthly_fee_inr
   - compliance_threshold_pct
   - stores
-
-# How many non-valid lines the proof agent may recheck when a model is attached.
-llm_case_cap: 12
-llm_step_cap: 6
+  required_amendment_fields:
+  - agreement_id
+agent:
+  enabled: true
+  case_cap: 12
+  step_cap: 6
+chat:
+  max_question_chars: 500
+  history_turns: 6
+  max_tool_calls: 4
+  rows_to_model: 15
+  cache_answers: true
+  rag_top_k: 4
+standardize:
+  date_order: DMY

@@ -24,6 +24,8 @@ import { defOf, isStep, kindLabel, needsOf, outputOf, runOrder, stageIndexOf, un
 import type { Flow } from "@/lib/useFlow";
 import { Icon } from "./Icon";
 import { KindTile } from "./StepNode";
+import { isPipelineBlock } from "@/lib/pipeline";
+import { PipelineBlockSections } from "./PipelineBlock";
 
 /** A side panel's header: the thing's icon on a tile, its name and a quiet line, then actions */
 export function PanelHead({ icon, tile, title, subtitle, actions }: { icon: IconData; tile?: ReactNode; title: string; subtitle?: ReactNode; actions?: ReactNode }) {
@@ -140,6 +142,7 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
   const { graph } = flow;
   const [output, setOutput] = useState<"schema" | "example">("schema");
   const def = defOf(node);
+  const python = isPipelineBlock(node.type);
   const needs = needsOf(node, graph);
   const unset = unsetOf(node);
   const stage = stageIndexOf(node);
@@ -185,6 +188,9 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
             </p>
           </div>
         )}
+
+        {/* A real Python block: its manifest, settings and latest run, from the desk API */}
+        {python && <PipelineBlockSections block={node.type} />}
 
         {def.fields.length > 0 && (
           <PanelSection title="Settings" aside={unset.length > 0 && <Badge tone="warning">{`${unset.length} needed`}</Badge>}>
@@ -234,7 +240,9 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
           />
         </PanelSection>
 
-        {/* What it hands on: for whoever builds the next step, so it starts folded */}
+        {/* What it hands on: for whoever builds the next step, so it starts folded. A Python block lists its real
+            outputs above instead of sample data */}
+        {!python && (
         <section className="psec" aria-label="Output">
           <details className="psec__fold">
             <summary className="psec__summary">
@@ -259,6 +267,7 @@ export function PropertiesPanel({ flow, node, onClose }: { flow: Flow; node: Flo
             </div>
           </details>
         </section>
+        )}
       </ScrollArea>
 
       <footer className="panel__nav">

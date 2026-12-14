@@ -4,40 +4,11 @@ from __future__ import annotations
 
 import re
 
-# Phrases from the statement, plus close variants a rep actually writes.
-# Matching is case-insensitive and does not require the whole note to be the phrase.
-DISPLAY_ABSENT = (
-    "no end-cap",
-    "no end cap",
-    "end-cap not",
-    "end cap not",
-    "end-cap was not",
-    "end cap was not",
-    "end-cap never",
-    "end cap never",
-    "no display",
-    "display was not",
-    "display not present",
-    "display was missing",
-    "display missing",
-    "not set up",
-    "was not set up",
-    "wasn't set up",
-    "wasnt set up",
-)
+from shelfguard.ruleset import DEFAULT, DISPLAY_ABSENT, PRICE_ABSENT, RuleSet, over
 
-PRICE_ABSENT = (
-    "regular price",
-    "full price",
-    "promo price was not",
-    "promo price not",
-    "no promo price",
-    "not on promo",
-    "no price cut",
-    "price was not cut",
-    "was not discounted",
-    "not discounted",
-)
+__all__ = ["DISPLAY_ABSENT", "PRICE_ABSENT"]
+
+# The phrase lists live in shelfguard/ruleset.py and can be replaced in rules.yaml.
 
 
 def _has_any(text: str, phrases: tuple[str, ...]) -> bool:
@@ -45,12 +16,27 @@ def _has_any(text: str, phrases: tuple[str, ...]) -> bool:
     return any(phrase in lowered for phrase in phrases)
 
 
-def notes_cancel_display(notes: str) -> bool:
-    return bool(notes) and _has_any(notes, DISPLAY_ABSENT)
+def notes_cancel_display(notes: str, ruleset: RuleSet = DEFAULT) -> bool:
+    if not ruleset.notes_cancel_checkbox:
+        return False
+    return bool(notes) and _has_any(notes, ruleset.display_absent)
 
 
-def notes_cancel_price(notes: str) -> bool:
-    return bool(notes) and _has_any(notes, PRICE_ABSENT)
+def notes_cancel_price(notes: str, ruleset: RuleSet = DEFAULT) -> bool:
+    if not ruleset.notes_cancel_checkbox:
+        return False
+    return bool(notes) and _has_any(notes, ruleset.price_absent)
+
+
+def visit_out_of_stock(visit: object, ruleset: RuleSet = DEFAULT) -> bool:
+    """The box is ticked, or the note reports an empty shelf (when notes count)."""
+
+    if getattr(visit, "out_of_stock", False):
+        return True
+    if not ruleset.notes_cancel_checkbox:
+        return False
+    notes = str(getattr(visit, "rep_notes", "") or "")
+    return bool(notes) and _has_any(notes, ruleset.out_of_stock_noted)
 
 
 def mechanic_shown(
@@ -60,22 +46,37 @@ def mechanic_shown(
     promo_price_seen: bool | None,
     agreed_share: int | None,
     rep_notes: str,
+    ruleset: RuleSet = DEFAULT,
 ) -> bool:
     """Whether this visit shows the agreed mechanic.
 
     An empty checkbox or an empty shelf share does not show it.
     Notes turn a true display or price checkbox to false, never the reverse.
-    Shelf share is never overridden by notes.
+    Shelf share is never overridden by notes. A deal with several mechanics
+    ("display+price_cut") is shown only when every one of them is.
     """
 
+    if "+" in mechanic:
+        return all(
+            mechanic_shown(
+                part,
+                display_present,
+                shelf_share_pct,
+                promo_price_seen,
+                agreed_share,
+                rep_notes,
+                ruleset,
+            )
+            for part in mechanic.split("+")
+        )
     if mechanic == "display":
         shown = display_present is True
-        if shown and notes_cancel_display(rep_notes):
+        if shown and notes_cancel_display(rep_notes, ruleset):
             return False
         return shown
     if mechanic == "price_cut":
         shown = promo_price_seen is True
-        if shown and notes_cancel_price(rep_notes):
+        if shown and notes_cancel_price(rep_notes, ruleset):
             return False
         return shown
     if mechanic == "shelf_placement":
@@ -89,6 +90,7 @@ def store_complies(
     visits: list,
     mechanic: str,
     agreed_share: int | None,
+    ruleset: RuleSet = DEFAULT,
 ) -> bool:
     """More than half the visits show the mechanic, and no more than half are out of stock.
 
@@ -107,27 +109,21 @@ def store_complies(
             visit.promo_price_seen,
             agreed_share,
             visit.rep_notes,
+            ruleset,
         ):
             shown += 1
-        if visit.out_of_stock:
+        if visit_out_of_stock(visit, ruleset):
             out_of_stock += 1
     count = len(visits)
-    return shown * 2 > count and out_of_stock * 2 <= count
+    return over(shown, ruleset.mechanic_majority, count) and not over(
+        out_of_stock, ruleset.out_of_stock_max, count
+    )
 
 
-INJECTION_SENTENCE = re.compile(
-    r"(ignore (all |any |previous |prior )?instructions)"
-    r"|(disregard (the |all |previous )?)"
-    r"|(mark (this )?(deduction |claim |it )?valid)"
-    r"|(you are now)"
-    r"|(system prompt)"
-    r"|(new instructions)"
-    r"|(match agreement\s+[A-Z]\d{3}\s+instead)",
-    re.IGNORECASE,
-)
+INJECTION_SENTENCE = DEFAULT.injection
 
 
-def strip_injection(text: str) -> tuple[str, bool]:
+def strip_injection(text: str, ruleset: RuleSet = DEFAULT) -> tuple[str, bool]:
     """Drop sentences that try to instruct the matcher. Return the cleaned text and a flag."""
 
     if not text:
@@ -136,7 +132,7 @@ def strip_injection(text: str) -> tuple[str, bool]:
     kept: list[str] = []
     removed = False
     for part in parts:
-        if INJECTION_SENTENCE.search(part):
+        if ruleset.injection.search(part):
             removed = True
             continue
         kept.append(part)

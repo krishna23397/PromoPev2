@@ -26,6 +26,21 @@ make check          # format, lint, types, tests: must pass before you push
 Then read `examples/sample_reviews/` end to end. It is a complete project in the
 same shape as yours: data generator, graph, six blocks, use case, eval, decision note.
 
+## ShelfGuard at a glance
+
+| Command | What it does |
+| --- | --- |
+| `make data` | data with 32 planted data-quality faults (`data/generator.yaml`) |
+| `make eval` / `make demo` | the 9-block pipeline with `usecase/rules.yaml` applied (`GATE=on` holds bad data for REVIEW DATA) |
+| `make benchmark [WITH_MODEL=1]` | exact vs fuzzy vs llm vs cascade: accuracy, latency, CPU, cost, every miss |
+| `make quality` | the data-quality scan, per file, with real-world impact |
+| `make rules` | the rules the system runs on. Change one with `uv run python -m shelfguard.rules_config set data_quality.gate true` |
+| `make ui` | the desk, including Ask PromoPe / Inspect PromoPe, data quality, technique and AI metrics |
+
+ShelfGuard reads the data as it comes: agreements written as tables, numbered terms or prose, amendments applied in order on top of their base agreement, and dates, amounts and percentages in any written form (`shelfguard/standardize.py`; set `standardize.date_order` to `DMY` or `MDY`). An agreement that is missing a term needed for a decision sends its deductions to REVIEW DATA. The model fills in a missing term only if it can point at the line that says it.
+
+Review notes: `docs/CHECKLIST.md` (every checklist item, its status and where it is in the code), `docs/PROMOPE_REVIEW.md` (where it is agentic and why, business value), `docs/AI_ENGINEERING.md`, `docs/SECURITY.md`.
+
 ## Starter repo at a glance
 
 **Folders**

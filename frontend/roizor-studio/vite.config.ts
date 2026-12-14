@@ -4,6 +4,13 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react()],
+  // ShelfGuard reads its data from the Python desk API: python -m uv run python demo/server.py (port 8765)
+  server: {
+    proxy: { "/api": { target: process.env.SHELFGUARD_API ?? "http://127.0.0.1:8765", changeOrigin: true } },
+  },
+  preview: {
+    proxy: { "/api": { target: process.env.SHELFGUARD_API ?? "http://127.0.0.1:8765", changeOrigin: true } },
+  },
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

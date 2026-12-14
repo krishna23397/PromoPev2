@@ -40,18 +40,25 @@ Money is integer INR. Dates are `YYYY-MM-DD`. Weeks are the Monday. Months insid
 
 ### visits.csv
 
-`visit_id`, `store_id`, `date`, `display_present`, `shelf_share_pct`, `promo_price_seen`, `out_of_stock`, `rep_notes`. At least 3,000 rows.
+`visit_id`, `store_id`, `date`, `display_present`, `shelf_share_pct`, `promo_price_seen`, `out_of_stock`, `rep_notes`, `rep_id`. At least 3,000 rows.
 
 - `visit_id` is `V` plus six digits.
 - `display_present`, `promo_price_seen`, `out_of_stock` are `true` or `false`, or empty.
 - `shelf_share_pct` is a number from 0 to 100, or empty.
 - An empty checkbox does not show the mechanic. An empty `out_of_stock` does not count as out of stock.
+- `rep_id` is the field executive who made the visit, `FE` plus two digits. It is optional: data without it still runs, and the field-executive questions say so.
+
+### field_executives.csv
+
+`rep_id`, `name`, `region`. Optional. Three per region by default (`data/generator.yaml`, `field_executives`). Each shop has a regular rep. Some reps leave more boxes empty or write notes that contradict the checkbox.
 
 ### sales_weekly.csv
 
 `week`, `store_id`, `product_id`, `units`, `price`.
 
 Sales are supporting evidence only. They never decide a finding.
+
+Each deal has 8 baseline weeks before its start. `build_kpis` writes `kpi.sales_lift` (per agreement and month) and `kpi.store_sales_lift` (per agreement, store and month): units per week against the baseline. `check_proof` uses the lift as signals in the analyst brief: a shop that failed the visits but sold 30% or more above baseline (`sales_contradict_visits`), and a valid deal with under 10% lift (`no_sales_lift`). Rows with an unknown shop, an unknown product, negative units or a zero price are skipped and reported.
 
 ## Agreements
 
@@ -72,6 +79,27 @@ The terms block states:
 `mechanic` is `display`, `shelf_placement`, or `price_cut`.
 
 An amendment replaces only the keys it states. Where two amendments set the same key, the higher `n` wins. The citation for a date, a store list, or a fee is the file that set that term: the agreement id, or `{agreement_id}_amend_{n}`.
+
+## Planted data-quality faults
+
+`data/generator.yaml` sets the faults planted into each dataset (`data_quality_plants`, each with a count, `enabled: false` to switch them off, or `--no-quality-plants`). They are chosen so that the scored findings cannot change: extra deals are dated outside the deduction months, and broken visits fall in store-months that no deduction depends on. The generator checks this before it writes.
+
+| Plant | File | What is wrong |
+| --- | --- | --- |
+| `agreement_missing_fields` | agreements | a mandatory term is missing |
+| `agreement_dates_reversed` | agreements | the end date is before the start date |
+| `agreement_store_other_retailer` | agreements | a listed shop belongs to another retailer |
+| `agreement_prose_conflict` | agreements | the signed sentence and the terms block disagree on fee, dates or threshold |
+| `amendment_missing_fields` | agreements | an amendment does not state `agreement_id` |
+| `amendment_without_base` | agreements | an amendment for a deal that is not in the folder |
+| `visit_unknown_store` | visits.csv | a visit at a shop that does not exist |
+| `visit_future_date` | visits.csv | a visit after `as_of_date` |
+| `visit_bad_value` | visits.csv | shelf share outside 0 to 100, or an unreadable checkbox |
+| `visit_duplicate_id` | visits.csv | two visits share an id |
+| `sales_unknown_store`, `sales_unknown_product`, `sales_bad_value` | sales_weekly.csv | sales for a shop or product that does not exist, negative units, a zero price |
+| `sales_contradict_visits` | sales_weekly.csv | sales jump in a shop-month whose visits failed |
+
+The generator's own record of the plants goes to `_key/quality_key.json`, which the system never reads. `check_data_quality` finds them from the files alone. Mandatory fields are set in `usecase/rules.yaml` under `data_quality.required_agreement_fields` and `required_amendment_fields`.
 
 ## Rules left open, and the choice
 

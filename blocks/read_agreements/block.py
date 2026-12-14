@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from contract.block import Block, BlockContext, BlockResult, NoSettings
-from shelfguard.agreements import agreements_from_documents
+from contract.block import Block, BlockContext, BlockResult
+from shelfguard.agreements import read_agreements, view_to_row
+from shelfguard.llm_extract import model_extractor
 
 
 class ReadAgreementsInput(BaseModel):
@@ -14,44 +15,67 @@ class ReadAgreementsInput(BaseModel):
 
 class ReadAgreementsOutput(BaseModel):
     agreements: int
+    incomplete: int = 0
     summary: str
+
+
+class ReadAgreementsSettings(BaseModel):
+    date_order: str = "DMY"
+    # With a model: ask it, only for an agreement the rules left incomplete,
+    # to point at the lines that state the missing terms.
+    model_reads_gaps: bool = True
 
 
 class ReadAgreements(Block[ReadAgreementsInput, ReadAgreementsOutput]):
     name = "read_agreements"
     input_model = ReadAgreementsInput
     output_model = ReadAgreementsOutput
-    settings_model = NoSettings
+    settings_model = ReadAgreementsSettings
 
     def run(
         self, inputs: ReadAgreementsInput, ctx: BlockContext
     ) -> BlockResult[ReadAgreementsOutput]:
         stores = ctx.store.query("SELECT store_id, cluster FROM raw.stores")
-        views = agreements_from_documents(ctx.store.documents("agreements"), stores)
-        rows = [
-            {
-                "agreement_id": view.agreement_id,
-                "retailer_id": view.retailer_id,
-                "promo_code": view.promo_code,
-                "mechanic": view.mechanic,
-                "start_date": view.start.isoformat(),
-                "end_date": view.end.isoformat(),
-                "monthly_fee_inr": view.fee,
-                "threshold_pct": view.threshold_pct,
-                "shelf_share_pct": ""
-                if view.shelf_share is None
-                else str(view.shelf_share),
-                "stores": "|".join(sorted(view.stores)),
-                "products": "|".join(view.products),
-                "cluster": view.cluster or "",
-            }
-            for view in views
-        ]
+        settings = ReadAgreementsSettings.model_validate(ctx.settings)
+        extract = (
+            model_extractor(ctx.model, settings.date_order, ctx.note)
+            if ctx.model is not None and settings.model_reads_gaps
+            else None
+        )
+        read = read_agreements(
+            ctx.store.documents("agreements"), stores, settings.date_order, extract
+        )
+        views = read.views
+        rows = [view_to_row(view) for view in views]
         ctx.store.write("clean.agreements", rows)
-        ctx.note(f"read {len(views)} agreements after amendments")
+        # Agreements missing a term the checks need: their lines go to REVIEW DATA.
+        if read.incomplete:
+            ctx.store.write(
+                "clean.incomplete_agreements",
+                [
+                    {
+                        "agreement_id": item.agreement_id,
+                        "retailer_id": item.retailer_id,
+                        "promo_code": item.promo_code,
+                        "missing": "|".join(item.missing),
+                    }
+                    for item in read.incomplete.values()
+                ],
+            )
+        ctx.note(
+            f"read {len(views)} agreements after amendments; "
+            f"{len(read.incomplete)} incomplete, held for REVIEW DATA"
+            + (
+                f"; model read missing terms of {', '.join(sorted(read.model_read))}"
+                if read.model_read
+                else ""
+            )
+        )
         return ctx.result(
             ReadAgreementsOutput(
                 agreements=len(views),
-                summary=f"{len(views)} agreements, amendments applied",
+                incomplete=len(read.incomplete),
+                summary=f"{len(views)} agreements, amendments applied, "
+                f"{len(read.incomplete)} incomplete",
             )
         )

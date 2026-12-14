@@ -1,15 +1,22 @@
 """Run ShelfGuard unattended, write results.json, and score it.
 
 python -m research.eval --data-dir data/out
+python -m research.eval --data-dir data/out --gate on     # data-quality gate on
+python -m research.eval --data-dir data/out --offline     # never call a model
+
+usecase/rules.yaml is applied on top of usecase.yaml. A model from .env is used
+when one is configured (and --offline is not given).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import Any
 
+from contract.model import Model, make_model
 from contract.scoring import key_path, load_key, load_results, same_value
 from research.compare import (
     injection_trial,
@@ -17,6 +24,7 @@ from research.compare import (
     method_table,
     permission_trial,
 )
+from shelfguard.rules_config import load_rules, step_overrides, version
 from usecase.run import run_usecase
 
 HERE = Path(__file__).resolve().parent
@@ -99,6 +107,7 @@ def _card(
     injections: dict[str, Any],
     timing: dict[str, Any],
     permissions: dict[str, Any],
+    agent: dict[str, Any] | None = None,
 ) -> str:
     lines = ["# ShelfGuard scorecard", ""]
     if scored is None:
@@ -124,6 +133,23 @@ def _card(
             lines.append(
                 f"| {row['method']} | {row['guard']} | {_pct(row['match_accuracy'])} | {_pct(row['finding_accuracy'])} | {row['valid_filed']} |"
             )
+    lines += ["", "## The agent and the model", ""]
+    if agent is None or not agent.get("model"):
+        lines.append(
+            "- Offline run: no model, so the agent did not investigate and nothing was capped."
+        )
+    else:
+        stats = agent.get("agent") or {}
+        lines += [
+            f"- Model: {agent['model']}. Calls {agent['model_calls']}, "
+            f"cost ${agent['cost_usd']:.4f}, run time {agent['seconds']:.1f} s.",
+            f"- Investigated {stats.get('investigated', 0)} lines a person must see "
+            f"(case cap {agent['case_cap']}). Answered {stats.get('answered', 0)}; "
+            f"stopped at the {agent['step_cap']}-step cap {stats.get('step_cap', 0)}; "
+            f"budget {stats.get('budget', 0)}; model errors {stats.get('model_error', 0)}; "
+            f"failed {stats.get('failed', 0)}. Disagreed with the rule "
+            f"{stats.get('disagreed', 0)} (flagged; the rule stands).",
+        ]
     lines += [
         "",
         "## Other checks",
@@ -136,15 +162,28 @@ def _card(
     return "\n".join(lines)
 
 
-def evaluate(data_dir: Path) -> dict[str, Any] | None:
+def evaluate(
+    data_dir: Path, *, gate: str | None = None, offline: bool = False
+) -> dict[str, Any] | None:
     results_path = HERE / "results.json"
+    rules = load_rules()
+    if gate is not None:
+        rules["data_quality"]["gate"] = gate == "on"
+    model: Model | None = None if offline else make_model()
+    overrides = step_overrides(rules, has_model=model is not None)
+    print(
+        f"rules {version(rules)}: match {overrides['matched']['match_method']}, "
+        f"data-quality gate {'on' if rules['data_quality']['gate'] else 'off'}, "
+        f"model {model.label if model else 'none'}"
+    )
     run = run_usecase(
         USECASE,
         data_dir=data_dir,
         unattended=True,
-        model=None,
+        model=model,
         runs_dir=ROOT / "runs",
         results_out=results_path,
+        overrides=overrides,
         log=print,
     )
     if run.record.status == "failed":
@@ -156,13 +195,39 @@ def evaluate(data_dir: Path) -> dict[str, Any] | None:
         key = {
             row["deduction_id"]: row for row in load_key(data_dir).records["deductions"]
         }
-        limit = 200_000
+        limit = (
+            int(
+                (
+                    json.loads(
+                        (data_dir / "meta.json").read_text(encoding="utf-8")
+                    ).get("params")
+                    or {}
+                ).get("auto_file_limit_inr", 200_000)
+            )
+            if (data_dir / "meta.json").exists()
+            else 200_000
+        )
         methods = method_table(data_dir, limit, key)
     injections = injection_trial()
     timing = lookup_timing(data_dir)
     permissions = permission_trial()
+    proof = run.outputs.get("proof")
+    agent = {
+        "model": model.label if model else "",
+        "model_calls": run.record.total_model_calls,
+        "cost_usd": run.record.total_cost_usd,
+        "seconds": (
+            (run.record.finished_at - run.record.started_at).total_seconds()
+            if run.record.finished_at
+            else 0.0
+        ),
+        "case_cap": overrides["proof"]["agent_case_cap"],
+        "step_cap": overrides["proof"]["agent_step_cap"],
+        "agent": proof.model_dump().get("agent") if proof is not None else {},
+    }
     (HERE / "scorecard.md").write_text(
-        _card(scored, methods, injections, timing, permissions), encoding="utf-8"
+        _card(scored, methods, injections, timing, permissions, agent),
+        encoding="utf-8",
     )
     return scored
 
@@ -170,8 +235,10 @@ def evaluate(data_dir: Path) -> dict[str, Any] | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, required=True)
+    parser.add_argument("--gate", choices=["on", "off"], default=None)
+    parser.add_argument("--offline", action="store_true")
     args = parser.parse_args()
-    scored = evaluate(args.data_dir.resolve())
+    scored = evaluate(args.data_dir.resolve(), gate=args.gate, offline=args.offline)
     if scored is None:
         print("wrote research/results.json; no answer key, scoring skipped")
         return

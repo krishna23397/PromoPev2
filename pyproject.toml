@@ -57,7 +57,7 @@ module = ["anthropic", "anthropic.*", "openai", "openai.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["shelfguard", "shelfguard.*", "tests.test_rules", "tests.test_matching"]
+module = ["shelfguard", "shelfguard.*", "data", "data.*", "tests.test_rules", "tests.test_matching"]
 ignore_errors = true
 
 [tool.pytest.ini_options]

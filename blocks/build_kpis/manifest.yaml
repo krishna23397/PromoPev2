@@ -3,7 +3,8 @@ name: build_kpis
 version: 1.0.0
 description: >
   Adds up weekly sales of each agreement's products in its shops, during its
-  dates. Sales support a finding. They never decide one.
+  dates, and the lift per month against the eight weeks before the deal.
+  Sales support a finding. They never decide one.
 use_when:
   - You want the sales picture next to a promotion, without letting it rule.
 not_for:
@@ -14,13 +15,20 @@ outputs:
     type: int
   - name: units
     type: int
+  - name: lift_rows
+    type: int
+  - name: skipped_sales_rows
+    type: int
   - name: summary
     type: str
 data_needed:
   - clean.agreements
   - raw.sales_weekly
+  - raw.stores
 writes:
   - kpi.promotion_sales
+  - kpi.sales_lift
+  - kpi.store_sales_lift
 needs_approval: false
 settings: {}
 use_case_types:

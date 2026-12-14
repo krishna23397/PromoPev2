@@ -21,6 +21,9 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+import yaml  # noqa: E402
+
+from data.quality_plants import plant as plant_quality  # noqa: E402
 from data.templates.prose import render_agreement, render_amendment  # noqa: E402
 from shelfguard.agreements import load_agreements  # noqa: E402
 from shelfguard.csvdata import load_deductions, load_visits, write_rows  # noqa: E402
@@ -29,6 +32,141 @@ from shelfguard.pipeline import classify  # noqa: E402
 
 LIMIT = 200_000
 AS_OF = "2026-12-31"
+CONFIG_PATH = Path(__file__).with_name("generator.yaml")
+CONFIG_DEFAULTS: dict = {
+    "auto_file_limit_inr": LIMIT,
+    "as_of_date": AS_OF,
+    "field_executives": {"enabled": True, "per_region": 3},
+    "data_quality_plants": {"enabled": False},
+}
+FIRST_NAMES = [
+    "Asha",
+    "Ravi",
+    "Meena",
+    "Imran",
+    "Kavya",
+    "Arjun",
+    "Divya",
+    "Sanjay",
+    "Priya",
+    "Farhan",
+    "Lakshmi",
+    "Vikram",
+    "Neha",
+    "Karthik",
+    "Zoya",
+    "Rahul",
+]
+LAST_NAMES = ["Iyer", "Khan", "Patel", "Rao", "Das", "Menon", "Shah", "Nair"]
+
+
+def load_config(path: Path | None = None) -> dict:
+    """data/generator.yaml over the defaults. A missing file keeps the defaults."""
+
+    config = json.loads(json.dumps(CONFIG_DEFAULTS))
+    source = path or CONFIG_PATH
+    if source.exists():
+        loaded = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+        for key, value in loaded.items():
+            if isinstance(value, dict) and isinstance(config.get(key), dict):
+                config[key].update(value)
+            else:
+                config[key] = value
+    return config
+
+
+def _realism(seed: int, visits: list[dict], agreements: list) -> None:
+    """Out-of-stock reports and blank fields, planted so no finding can change.
+
+    Out of stock only ever makes a shop fail, never pass, so capping it at half
+    the visits of every shop-month keeps every compliant shop compliant. Notes
+    are blanked only where they carry no phrase that cancels a checkbox, and
+    shelf share only where no shelf deal reads it.
+    """
+
+    from shelfguard.notes import notes_cancel_display, notes_cancel_price
+
+    rng = random.Random(seed * 15485863 + 11)
+    shelf_shops = {
+        s for a in agreements if a.mechanic == "shelf_placement" for s in a.stores
+    }
+    propensity: dict[str, float] = {}
+    by_store_month: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for visit in visits:
+        by_store_month[(visit["store_id"], visit["date"][:7])].append(visit)
+        if visit["store_id"] not in propensity:
+            roll = rng.random()
+            propensity[visit["store_id"]] = (
+                rng.uniform(0.25, 0.45) if roll < 0.06 else rng.uniform(0.0, 0.08)
+            )
+    for (store_id, _month), rows in by_store_month.items():
+        budget = len(rows) // 2
+        for visit in rows:
+            if budget and rng.random() < propensity[store_id]:
+                visit["out_of_stock"] = "true"
+                budget -= 1
+    for visit in visits:
+        sloppy = visit.get("_sloppiness", 0.0)
+        if not sloppy or rng.random() >= sloppy:
+            continue
+        notes = visit["rep_notes"]
+        if notes and not (notes_cancel_display(notes) or notes_cancel_price(notes)):
+            visit["rep_notes"] = ""
+        elif visit["store_id"] not in shelf_shops:
+            visit["shelf_share_pct"] = ""
+    for visit in visits:
+        visit.pop("_sloppiness", None)
+
+
+def _field_executives(
+    seed: int, stores: list[dict], visits: list[dict], per_region: int
+) -> list[dict]:
+    """A rep per region slot. Each visit is made by a rep of the shop's region.
+
+    A separate random stream, so the scored tables stay the same for a seed.
+    """
+
+    rng = random.Random(seed * 104729 + 3)
+    reps: list[dict] = []
+    by_region: dict[str, list[str]] = defaultdict(list)
+    serial = 1
+    for region in REGIONS:
+        for _ in range(per_region):
+            rep_id = f"FE{serial:02d}"
+            serial += 1
+            name = f"{rng.choice(FIRST_NAMES)} {rng.choice(LAST_NAMES)}"
+            while any(rep["name"] == name for rep in reps):
+                name = f"{rng.choice(FIRST_NAMES)} {rng.choice(LAST_NAMES)}"
+            reps.append(
+                {
+                    "rep_id": rep_id,
+                    "name": name,
+                    "region": region,
+                    "_sloppiness": rng.choice([0.0, 0.02, 0.05, 0.12, 0.25]),
+                }
+            )
+            by_region[region].append(rep_id)
+    region_of = {store["store_id"]: store["region"] for store in stores}
+    # Each shop has a regular rep, with the odd visit covered by a colleague.
+    regular = {
+        store_id: rng.choice(by_region[region])
+        for store_id, region in region_of.items()
+    }
+    for visit in visits:
+        region = region_of.get(visit["store_id"])
+        if region is None:
+            visit["rep_id"] = ""
+            continue
+        if rng.random() < 0.85:
+            visit["rep_id"] = regular[visit["store_id"]]
+        else:
+            visit["rep_id"] = rng.choice(by_region[region])
+    sloppiness = {rep["rep_id"]: rep.pop("_sloppiness") for rep in reps}
+    for visit in visits:
+        if visit.get("rep_id"):
+            visit["_sloppiness"] = sloppiness[visit["rep_id"]]
+    return reps
+
 
 RETAILERS = [
     ("R01", "MoreMart"),
@@ -260,7 +398,11 @@ class Builder:
         self.plants.append(Plant(invoice_id=invoice, **kwargs))
 
 
-def generate(seed: int, out: str | Path) -> dict:
+def generate(seed: int, out: str | Path, config: dict | None = None) -> dict:
+    global LIMIT, AS_OF
+    config = config or load_config()
+    LIMIT = int(config["auto_file_limit_inr"])
+    AS_OF = str(config["as_of_date"])
     rng = random.Random(seed)
     out_path = Path(out)
     if out_path.exists():
@@ -972,7 +1114,14 @@ def generate(seed: int, out: str | Path) -> dict:
         plant.deduction_id = f"D{index:03d}"
 
     visits = _visits(agreements, book.profiles)
-    sales = _sales(rng, agreements, prices)
+    sales = _sales(rng, agreements, prices, visits)
+    reps_cfg = config.get("field_executives") or {}
+    reps = (
+        _field_executives(seed, stores, visits, int(reps_cfg.get("per_region", 3)))
+        if reps_cfg.get("enabled")
+        else []
+    )
+    _realism(seed, visits, agreements)
     _write(
         out_path,
         seed,
@@ -984,12 +1133,17 @@ def generate(seed: int, out: str | Path) -> dict:
         visits,
         sales,
         names,
+        reps,
     )
+    plants_cfg = config.get("data_quality_plants") or {}
+    quality = plant_quality(out_path, plants_cfg, seed, AS_OF)
     summary = _check(out_path, seed, agreements, book.plants)
+    summary["quality_plants"] = len(quality)
     print(
         f"seed {seed}: {summary['deductions']} deductions, {summary['visits']} visits, "
         f"{summary['agreements']} agreements, auto-file {summary['auto_filed']}, "
-        f"within limit {summary['within_limit_pct']:.1%}"
+        f"within limit {summary['within_limit_pct']:.1%}, "
+        f"quality plants {summary['quality_plants']}"
     )
     return summary
 
@@ -1165,24 +1319,101 @@ def _visits(
     return rows
 
 
-def _sales(
-    rng: random.Random, agreements: list[Agr], prices: dict[str, int]
-) -> list[dict]:
-    rows = []
+def _compliance_by_store_month(agreements: list[Agr], visits: list[dict]) -> dict:
+    """(agreement, store, month) -> True/False from the visit rows, as the rules read them."""
+
+    from shelfguard.csvdata import parse_bool, parse_float
+    from shelfguard.notes import mechanic_shown
+
+    by_store_month: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for row in visits:
+        by_store_month[(row["store_id"], row["date"][:7])].append(row)
+    result: dict[tuple[str, str, str], bool] = {}
     for agreement in agreements:
         for store_id in agreement.stores:
+            for (store, month), rows in by_store_month.items():
+                if store != store_id:
+                    continue
+                shown = sum(
+                    1
+                    for row in rows
+                    if mechanic_shown(
+                        agreement.mechanic,
+                        parse_bool(row["display_present"]),
+                        parse_float(row["shelf_share_pct"]),
+                        parse_bool(row["promo_price_seen"]),
+                        agreement.shelf_share,
+                        row["rep_notes"],
+                    )
+                )
+                result[(agreement.agreement_id, store_id, month)] = shown * 2 > len(
+                    rows
+                )
+    return result
+
+
+def _sales(
+    rng: random.Random,
+    agreements: list[Agr],
+    prices: dict[str, int],
+    visits: list[dict] | None = None,
+) -> list[dict]:
+    """Weekly sales: eight baseline weeks before each deal, then the deal weeks.
+
+    A shop whose visits show the mechanic that month sells 35-70% above its
+    baseline; a shop that did not comply sells 0-12% above. Sales never decide a
+    finding, but they corroborate the visits (or contradict them).
+    """
+
+    local = random.Random(rng.random())
+    complied = _compliance_by_store_month(agreements, visits or [])
+    rows: dict[tuple[str, str, str], dict] = {}
+    for agreement in agreements:
+        baseline_start = agreement.start - timedelta(weeks=8)
+        for store_id in agreement.stores:
             for product_id in agreement.products:
-                for week in mondays(agreement.start, agreement.end):
-                    rows.append(
+                base = local.randrange(40, 90)
+                for week in mondays(
+                    baseline_start, agreement.start - timedelta(days=1)
+                ):
+                    key = (week.isoformat(), store_id, product_id)
+                    rows.setdefault(
+                        key,
                         {
                             "week": week.isoformat(),
                             "store_id": store_id,
                             "product_id": product_id,
-                            "units": rng.randrange(40, 180),
+                            "units": max(1, int(base * local.uniform(0.9, 1.1))),
                             "price": prices[product_id],
-                        }
+                        },
                     )
-    return rows
+                for week in mondays(agreement.start, agreement.end):
+                    state = complied.get(
+                        (agreement.agreement_id, store_id, week.strftime("%Y-%m"))
+                    )
+                    if state is True:
+                        lift = local.uniform(0.35, 0.70)
+                    elif state is False:
+                        lift = local.uniform(0.0, 0.12)
+                    else:
+                        lift = local.uniform(0.10, 0.25)
+                    key = (week.isoformat(), store_id, product_id)
+                    rows[key] = {
+                        "week": week.isoformat(),
+                        "store_id": store_id,
+                        "product_id": product_id,
+                        "units": max(
+                            1, int(base * (1 + lift) * local.uniform(0.92, 1.08))
+                        ),
+                        "price": max(
+                            1,
+                            int(
+                                prices[product_id]
+                                * (0.9 if agreement.mechanic == "price_cut" else 1.0)
+                            ),
+                        ),
+                    }
+    return [rows[key] for key in sorted(rows)]
 
 
 def _write(
@@ -1196,8 +1427,13 @@ def _write(
     visits,
     sales,
     names,
+    reps=(),
 ) -> None:
     write_rows(out / "retailers.csv", retailers, ["retailer_id", "name"])
+    if reps:
+        write_rows(
+            out / "field_executives.csv", list(reps), ["rep_id", "name", "region"]
+        )
     write_rows(
         out / "stores.csv", stores, ["store_id", "retailer_id", "region", "cluster"]
     )
@@ -1247,7 +1483,8 @@ def _write(
             "promo_price_seen",
             "out_of_stock",
             "rep_notes",
-        ],
+        ]
+        + (["rep_id"] if reps else []),
     )
     write_rows(
         out / "sales_weekly.csv",
@@ -1322,8 +1559,12 @@ def _write(
 def _check(out: Path, seed: int, agreements: list[Agr], plants: list[Plant]) -> dict:
     parsed = load_agreements(out / "agreements", [])
     by_parsed = {agreement.agreement_id: agreement for agreement in parsed}
-    if len(parsed) != 120:
-        raise RuntimeError(f"Parsed {len(parsed)} agreements")
+    missing = {agreement.agreement_id for agreement in agreements} - set(by_parsed)
+    if missing or len(agreements) != 120:
+        # Extra parsed files are the planted data-quality deals (_key/quality_key.json).
+        raise RuntimeError(
+            f"Parsed {len(parsed)} agreements; missing {sorted(missing)}"
+        )
     for agreement in agreements:
         got = by_parsed[agreement.agreement_id]
         if (
@@ -1546,8 +1787,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Generate ShelfGuard data")
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="settings file (default data/generator.yaml)",
+    )
+    parser.add_argument(
+        "--no-quality-plants", action="store_true", help="write clean data only"
+    )
     args = parser.parse_args()
-    generate(args.seed, args.out)
+    config = load_config(args.config)
+    if args.no_quality_plants:
+        config["data_quality_plants"] = {"enabled": False}
+    generate(args.seed, args.out, config)
 
 
 if __name__ == "__main__":

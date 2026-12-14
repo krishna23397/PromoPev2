@@ -1,4 +1,6 @@
 # Dispute promotion deductions that were not earned.
+# Settings here are the defaults; research/eval.py, the desk and the chat apply
+# usecase/rules.yaml on top (shelfguard/rules_config.py step_overrides).
 name: shelfguard
 statement: 3
 description: Check each retailer deduction against the agreement and the visits, then file or queue it.
@@ -14,6 +16,11 @@ steps:
 
   - id: agreements
     block: read_agreements
+    # Only for an agreement the rules leave incomplete; none on clean data.
+    model_role: match
+
+  - id: quality
+    block: check_data_quality
 
   - id: links
     block: build_graph
@@ -23,18 +30,21 @@ steps:
 
   - id: matched
     block: match_deductions
+    model_role: match  # MATCH_MODEL_* in .env (used by llm / cascade only)
     settings:
       match_method: normalized
       guard_references: true
 
   - id: proof
     block: check_proof
+    model_role: agent  # AGENT_MODEL_* in .env, else the main model
     settings:
       method: agent
       agent_case_cap: 12
       agent_step_cap: 6
     inputs:
       matches: $matched.matches
+      quality_issues: $quality.issues
 
   - id: filed
     block: file_disputes

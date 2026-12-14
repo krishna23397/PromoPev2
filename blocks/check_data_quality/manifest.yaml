@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=../../contract/manifest.schema.json
+name: check_data_quality
+version: 1.0.0
+description: >
+  Checks every table and agreement document against the schema: complete
+  agreements and amendments, deals and visits that name real shops of the right
+  retailer, dates in range, values in range, duplicate ids, sales on real shops
+  and products, and prose that agrees with the terms block. Each issue carries
+  its file, line, severity and real-world impact. Nothing is dropped here.
+use_when:
+  - Data from another system or team has to be trusted before money is disputed on it.
+not_for:
+  - Deciding a finding. check_proof holds a line for REVIEW DATA only when the gate is on.
+inputs: []
+outputs:
+  - name: issues
+    type: list[QualityIssue]
+  - name: errors
+    type: int
+  - name: warnings
+    type: int
+  - name: infos
+    type: int
+  - name: summary
+    type: str
+data_needed:
+  - raw.stores
+  - raw.products
+  - raw.visits
+  - raw.sales_weekly
+  - raw.deductions
+  - documents:agreements
+  - meta.json as_of_date
+writes:
+  - clean.quality_issues
+needs_approval: false
+settings:
+  required_agreement_fields:
+    default: [agreement_id, retailer_id, promo_code, mechanic, start_date, end_date, monthly_fee_inr, compliance_threshold_pct, stores]
+    description: Keys a base agreement must state, or it is incomplete.
+  required_amendment_fields:
+    default: [agreement_id]
+    description: Keys an amendment must state.
+  date_order:
+    default: DMY
+    description: How a slash date is read in agreements, DMY (16/10/2025) or MDY.
+  disabled_checks:
+    default: []
+    description: Issue kinds to skip (see shelfguard/quality.py KINDS).
+use_case_types:
+  - process_automation
+  - analytics_automation

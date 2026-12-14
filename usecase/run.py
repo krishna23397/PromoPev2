@@ -45,7 +45,7 @@ import importlib
 import sys
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -61,7 +61,7 @@ if str(ROOT) not in sys.path:
 from contract.block import Block, BlockContext  # noqa: E402
 from contract.graph import Graph  # noqa: E402
 from contract.manifest import Manifest, load_manifest  # noqa: E402
-from contract.model import Model, make_model  # noqa: E402
+from contract.model import ROLES, Model, make_models  # noqa: E402
 from contract.record import (  # noqa: E402
     ApprovalRecord,
     RunRecord,
@@ -84,9 +84,15 @@ class Step(BaseModel):
     settings: dict[str, Any] = Field(default_factory=dict)
     inputs: dict[str, Any] = Field(default_factory=dict)
     message: str = ""
+    # Which deployment the step's model calls go to (contract.model.ROLES); none = the main model.
+    model_role: str | None = None
 
     @model_validator(mode="after")
     def _check(self) -> Step:
+        if self.model_role is not None and self.model_role not in ROLES:
+            raise ValueError(
+                f"step {self.id!r}: model_role must be one of {', '.join(ROLES)}"
+            )
         if self.type == "block" and not self.block:
             raise ValueError(f"step {self.id!r} needs a block name")
         if self.type == "approval" and not self.message:
@@ -225,6 +231,16 @@ def _summary_line(index: int, total: int, step: StepRecord) -> str:
     return line
 
 
+def _models_label(model: Model, by_role: Mapping[str, Model], usecase: UseCase) -> str:
+    """The main model, plus any step that uses another: "azure:sol; matched=azure:luna"."""
+    extra = [
+        f"{step.id}={own.label}"
+        for step in usecase.steps
+        if (own := by_role.get(step.model_role or "")) is not None and own is not model
+    ]
+    return "; ".join([model.label, *extra])
+
+
 def run_usecase(
     usecase_path: Path,
     *,
@@ -232,6 +248,7 @@ def run_usecase(
     dry_run: bool = True,
     approve: ApproveMode = "ask",
     model: Model | None | Literal["from_env"] = "from_env",
+    models: Mapping[str, Model] | None = None,
     overrides: dict[str, dict[str, Any]] | None = None,
     write_record: bool = True,
     runs_dir: Path | None = None,
@@ -255,7 +272,11 @@ def run_usecase(
     data_dir = (data_dir if data_dir is not None else ROOT / usecase.data_dir).resolve()
     overrides = overrides or {}
     if model == "from_env":
-        model = make_model()
+        built = make_models()
+        model = built["default"] if built else None
+        models = built
+    # A step with a model_role uses that role's model; every other step the main one.
+    by_role: dict[str, Model] = dict(models or {}) if model is not None else {}
 
     log(
         f"Use case: {usecase.name}  ({'DRY RUN, nothing is written' if dry_run else 'LIVE'})"
@@ -269,6 +290,12 @@ def run_usecase(
         log(f"Model: {model.label}, budget ${model.budget.cap_usd:.2f}")
         if model.price_note:
             log(f"  note: {model.price_note}")
+        for step in usecase.steps:
+            own = by_role.get(step.model_role or "")
+            if own is not None and own is not model:
+                log(f"  {step.id} ({step.model_role}): {own.label}")
+                if own.price_note:
+                    log(f"  note: {own.price_note}")
 
     record = RunRecord(
         run_id=new_run_id(),
@@ -277,7 +304,7 @@ def run_usecase(
         dry_run=dry_run,
         unattended=unattended,
         approve_mode=approve,
-        model=model.label if model else "offline",
+        model=_models_label(model, by_role, usecase) if model else "offline",
         data_dir=str(data_dir),
     )
     result = RunResult(record=record)
@@ -364,7 +391,7 @@ def run_usecase(
             ctx = BlockContext(
                 store=store,
                 graph=graph,
-                model=model,
+                model=by_role.get(step.model_role or "", model) if model else None,
                 settings=settings,
                 dry_run=dry_run,
                 log=_prefixed(log, f"    {step.block}: "),
