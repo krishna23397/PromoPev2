@@ -23,7 +23,7 @@ research/promo_memory.sqlite
 research/agent_metrics.jsonl
 research/misses/
 examples/*/research/results.json
-
+roizor-studio/node_modules/
 # Editors and OS
 .idea/
 .vscode/
