@@ -28,6 +28,42 @@ _PROMO_LITERAL = re.compile(
 )
 
 
+# Codes of any other shape (PZF2412, MWZ-6651, "PC pyj5739"): a token of letters
+# then digits counts when it is one of the agreements' own codes, compared without
+# case, spaces or hyphens. After a code word ("promo", "scheme", "code", "PC") it
+# counts even when no agreement has it, so a made-up code is still no agreement.
+_CODE_TOKEN = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{2,6}[\s-]?\d{3,6})(?![A-Za-z0-9])")
+# A made-up code is glued or hyphenated like a real one (QQQ9999, QQQ-9999), never
+# "word space number": "promo amt 127849", "promo May 2026" name no code.
+_CODE_NAMED = re.compile(
+    r"\b(?:promo|scheme|code|pc)\b\s*[:#]?\s*(?!inv\b|inv-)([A-Za-z]{2,6}-?\d{3,6})(?![A-Za-z0-9.])",
+    re.IGNORECASE,
+)
+
+
+def squeeze(code: str) -> str:
+    """PYJ-5739, pyj 5739 and PYJ5739 are one code."""
+
+    return re.sub(r"[^A-Z0-9]", "", code.upper())
+
+
+def other_codes(
+    text: str, known: Mapping[str, AgreementView]
+) -> tuple[list[AgreementView], bool]:
+    """Agreements whose code the text names in any spelling, and whether it names
+    a code after a code word that no agreement has."""
+
+    found: list[AgreementView] = []
+    for match in _CODE_TOKEN.finditer(text):
+        agreement = known.get(squeeze(match.group(1)))
+        if agreement is not None and agreement not in found:
+            found.append(agreement)
+    unknown = any(
+        squeeze(match.group(1)) not in known for match in _CODE_NAMED.finditer(text)
+    )
+    return found, unknown
+
+
 def _canon_id(digits: str) -> str:
     return f"A{int(digits):03d}"
 
@@ -143,8 +179,19 @@ def match_one(
     by_promo: dict[str, AgreementView] = {}
     for agreement in agreements:
         by_promo[agreement.promo_code] = agreement
+    coded: list[AgreementView] = []
+    named_unknown = False
+    if flex:
+        known = {
+            squeeze(agreement.promo_code): agreement
+            for agreement in agreements
+            if agreement.promo_code
+        }
+        coded, named_unknown = other_codes(text, known)
+        # Codes the first-generator forms already read are not counted twice.
+        coded = [a for a in coded if a.promo_code not in named_promos]
 
-    if named_ids or named_promos:
+    if named_ids or named_promos or coded or named_unknown:
         resolved: list[AgreementView] = []
         seen: set[str] = set()
         unknown = False
@@ -164,6 +211,14 @@ def match_one(
             if agreement.agreement_id not in seen:
                 resolved.append(agreement)
                 seen.add(agreement.agreement_id)
+        for agreement in coded:
+            if agreement.retailer_id != deduction.retailer_id:
+                unknown = True
+                continue
+            if agreement.agreement_id not in seen:
+                resolved.append(agreement)
+                seen.add(agreement.agreement_id)
+        unknown = unknown or named_unknown
         # A named id or code this retailer does not have is no agreement,
         # even when another token in the same text does resolve.
         if unknown or not resolved:

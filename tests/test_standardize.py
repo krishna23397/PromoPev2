@@ -370,3 +370,123 @@ def test_no_model_call_when_every_agreement_reads_whole() -> None:
         extract=model_extractor(model),
     )
     assert len(read.views) == 2 and read.model_read == {}
+
+
+# --- prose agreements: several terms per sentence, retailer by name --------------
+
+PROSE_A201 = """# Promotion agreement A201
+
+- Kestrel Mart will run the promotion described below for Test Foods. It applies only in the following stores: S901, S902.
+- The retailer will deliver the following mechanic: floor stand.
+- The agreement starts on 1 March 2026 and ends on 31 August 2026.
+- Fee: Rs 30000 per month. Delivery is accepted when 70 percent of the stores visited comply. Quote promo code KTM4410 on every claim.
+
+Signed on 2026-01-15
+"""
+
+SPLIT_SENTENCES = """# Promotion agreement A202
+
+The compliance threshold is 60 percent of visited stores. R09 will run the promotion described below. The promotion runs in all stores in cluster R09-E1. The promotion starts on 1 April 2026. Fee: 1,20,000 per month.
+
+The promotion ends on 30 September 2026. In return for the fee the retailer provides temporary price reduction for the covered products. The promo code for this promotion is ZQB2208.
+"""
+
+PROSE_STORES = [
+    {"store_id": "S901", "retailer_id": "R08", "cluster": "R08-N1"},
+    {"store_id": "S902", "retailer_id": "R08", "cluster": "R08-N1"},
+    {"store_id": "S950", "retailer_id": "R09", "cluster": "R09-E1"},
+]
+
+
+def test_a_prose_agreement_reads_every_term_from_shared_sentences() -> None:
+    read = read_agreements([{"id": "A201", "text": PROSE_A201}], PROSE_STORES)
+    assert read.incomplete == {}
+    (view,) = read.views
+    assert view.retailer_id == "R08"  # named, not numbered: taken from its stores
+    assert view.mechanic == "display"
+    assert (view.start, view.end) == (date(2026, 3, 1), date(2026, 8, 31))
+    assert (view.fee, view.threshold_pct, view.promo_code) == (30000, 70, "KTM4410")
+
+
+def test_start_and_end_in_separate_sentences_and_a_bare_fee() -> None:
+    read = read_agreements([{"id": "A202", "text": SPLIT_SENTENCES}], PROSE_STORES)
+    (view,) = read.views
+    assert (view.start, view.end) == (date(2026, 4, 1), date(2026, 9, 30))
+    assert view.fee == 120000 and view.threshold_pct == 60
+    assert view.mechanic == "price_cut" and view.promo_code == "ZQB2208"
+    assert view.stores == frozenset({"S950"})
+
+
+def test_an_amendment_that_only_moves_the_end_keeps_the_start() -> None:
+    amend = "# Amendment 1 to A201\n\nThe agreement now ends on 31 October 2026.\n"
+    read = read_agreements(
+        [{"id": "A201", "text": PROSE_A201}, {"id": "A201_amend_1", "text": amend}],
+        PROSE_STORES,
+    )
+    (view,) = read.views
+    assert (view.start, view.end) == (date(2026, 3, 1), date(2026, 10, 31))
+    assert view.file_for["end_date"] == "A201_amend_1"
+
+
+def test_a_fee_in_lakh_needs_no_rupee_sign() -> None:
+    assert parse_money("The monthly fee is 1.5 lakh per month.") == 150000
+    assert parse_money("Signed on 2026-01-15") is None
+
+
+@pytest.mark.parametrize(
+    "reference",
+    ["short pay PC ktm4410 total 120.50", "scheme KTM-4410 at S901", "ktm4410 Mar-26"],
+)
+def test_an_agreements_own_code_matches_in_any_spelling(reference: str) -> None:
+    views = read_agreements([{"id": "A201", "text": PROSE_A201}], PROSE_STORES).views
+    line = _deduction(reference, "R08")
+    assert match_one(line, views) == ["A201"]
+
+
+def test_a_named_code_no_agreement_has_is_no_agreement() -> None:
+    views = read_agreements([{"id": "A201", "text": PROSE_A201}], PROSE_STORES).views
+    # The stores alone would pick A201; the made-up code says otherwise.
+    line = _deduction("listing support scheme QQQ9999 stores S901", "R08")
+    assert match_one(line, views) == []
+
+
+@pytest.mark.parametrize(
+    ("notes", "display", "price"),
+    [
+        ("floor stand missing", True, False),
+        ("gondola end not built", True, False),
+        ("no promotional price shown", False, True),
+        ("shelf still at the normal price", False, True),
+        ("no parking near the display", False, False),
+        ("no complaints, display up", False, False),
+        ("price cut tags on every facing", False, False),
+    ],
+)
+def test_a_note_of_absence_takes_the_tick_away(
+    notes: str, display: bool, price: bool
+) -> None:
+    from shelfguard.notes import notes_cancel_display, notes_cancel_price
+
+    assert (notes_cancel_display(notes), notes_cancel_price(notes)) == (display, price)
+
+
+def test_amounts_keep_their_paise() -> None:
+    from shelfguard.csvdata import money
+
+    assert money("91883.07") == 91883.07
+    assert money("64104") == 64104 and isinstance(money("64104"), int)
+    assert money("81242.00") == 81242
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "trade promo amt 127849.31 Agmt A201",
+        "trade promo amount 186000.00 A201",
+        "trade promo May 2026 A201",
+    ],
+)
+def test_words_after_promo_are_not_a_made_up_code(reference: str) -> None:
+    # "amt 127849" or "May 2026" after "promo" is not a code, so the named id stands.
+    views = read_agreements([{"id": "A201", "text": PROSE_A201}], PROSE_STORES).views
+    assert match_one(_deduction(reference, "R08"), views) == ["A201"]

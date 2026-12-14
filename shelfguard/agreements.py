@@ -154,7 +154,9 @@ _CODE_LABEL = re.compile(
     r"|\bcode\b[^.]{0,40}?\b([A-Z]{2,6}-?\d{3,6})\b",
     re.I,
 )
-_START_WORDS = re.compile(r"\b(starts?|started|begins?|commenc\w*|effective|from)\b", re.I)
+_START_WORDS = re.compile(
+    r"\b(starts?|started|begins?|commenc\w*|effective|from)\b", re.I
+)
 _END_WORDS = re.compile(r"\b(ends?|ended|expir\w*|until|till|closes?)\b", re.I)
 _FEE_WORDS = re.compile(r"\b(fee|per month|monthly|a month|claim)\b", re.I)
 _COMPLY = re.compile(r"complian|\bcomply\b|\baccepted\b", re.I)
@@ -163,7 +165,9 @@ _MECHANIC_SENTENCE = re.compile(
     r"|\bretailer (?:will )?(?:deliver|provide|offer|run|put)s?\b|in return for the fee",
     re.I,
 )
-_BARE_AMOUNT = re.compile(r"(?<![\w/.-])(\d{1,3}(?:,\d{2,3})+|\d{4,})(?:\.\d+)?(?![\w/-])")
+_BARE_AMOUNT = re.compile(
+    r"(?<![\w/.-])(\d{1,3}(?:,\d{2,3})+|\d{4,})(?:\.\d+)?(?![\w/-])"
+)
 
 
 def _bare_fee(sentence: str) -> int | None:
@@ -171,7 +175,11 @@ def _bare_fee(sentence: str) -> int | None:
 
     for match in _BARE_AMOUNT.finditer(sentence):
         number = match.group(0).replace(",", "")
-        if "," not in match.group(0) and len(number.split(".")[0]) == 4 and 1900 <= int(number.split(".")[0]) <= 2100:
+        if (
+            "," not in match.group(0)
+            and len(number.split(".")[0]) == 4
+            and 1900 <= int(number.split(".")[0]) <= 2100
+        ):
             continue  # a year
         return round(float(number))
     return None
@@ -423,7 +431,9 @@ def read_agreements(
 
     stores_by_cluster: dict[str, list[str]] = {}
     retailer_of: dict[str, str] = {
-        str(row.get("store_id") or "").strip(): str(row.get("retailer_id") or "").strip()
+        str(row.get("store_id") or "").strip(): str(
+            row.get("retailer_id") or ""
+        ).strip()
         for row in stores
     }
     for row in stores:
@@ -459,7 +469,8 @@ def read_agreements(
         if not data.get("retailer_id"):
             # Named, not numbered ("Dunewick Daily will run..."): the stores say whose it is.
             owners = {
-                retailer_of.get(store, "") for store in _stores_from(data.get("stores", ""))
+                retailer_of.get(store, "")
+                for store in _stores_from(data.get("stores", ""))
             } - {""}
             if len(owners) == 1:
                 data["retailer_id"] = owners.pop()

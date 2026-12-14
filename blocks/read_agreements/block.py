@@ -35,7 +35,9 @@ class ReadAgreements(Block[ReadAgreementsInput, ReadAgreementsOutput]):
     def run(
         self, inputs: ReadAgreementsInput, ctx: BlockContext
     ) -> BlockResult[ReadAgreementsOutput]:
-        stores = ctx.store.query("SELECT store_id, retailer_id, cluster FROM raw.stores")
+        stores = ctx.store.query(
+            "SELECT store_id, retailer_id, cluster FROM raw.stores"
+        )
         settings = ReadAgreementsSettings.model_validate(ctx.settings)
         extract = (
             model_extractor(ctx.model, settings.date_order, ctx.note)
