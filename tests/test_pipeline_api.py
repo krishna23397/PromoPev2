@@ -67,3 +67,18 @@ def test_settings_layer_usecase_over_manifest() -> None:
     for step in steps.values():
         assert step["files"]["test"] == f"blocks/{step['block']}/test_block.py"
         assert (ROOT / step["files"]["test"]).exists()
+
+
+def test_a_data_error_says_what_went_wrong(tmp_path: Path) -> None:
+    server = _server()
+    (tmp_path / "deductions.csv").write_text(
+        "deduction_id,amount\nD0001,91883.07\n", encoding="utf-8"
+    )
+    message = server.load_error(
+        ValueError("invalid literal for int() with base 10: '91883.07'"),
+        tmp_path,
+        tmp_path / "results.json",
+    )
+    assert "91883.07" in message and "being rewritten" not in message
+    missing = server.load_error(KeyError("deduction_id"), tmp_path, tmp_path / "r.json")
+    assert "deduction_id" in missing and "SCHEMA.md" in missing

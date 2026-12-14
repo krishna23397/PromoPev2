@@ -180,17 +180,27 @@ def _cases() -> list[dict[str, Any]]:
 CASES = _cases()
 
 
-def inr(amount: int) -> str:
+from shelfguard.csvdata import money  # noqa: E402
+
+
+def inr(amount: int | float) -> str:
+    """Indian grouping: 9244338 -> 92,44,338; paise kept: 91883.07 -> 91,883.07."""
+
     sign = "-" if amount < 0 else ""
-    digits = str(abs(int(amount)))
+    whole = int(abs(amount))
+    paise = round((abs(amount) - whole) * 100)
+    if paise == 100:
+        whole, paise = whole + 1, 0
+    cents = f".{paise:02d}" if paise else ""
+    digits = str(whole)
     if len(digits) <= 3:
-        return sign + digits
+        return sign + digits + cents
     head, tail = digits[:-3], digits[-3:]
     groups: list[str] = []
     while head:
         groups.append(head[-2:])
         head = head[:-2]
-    return sign + ",".join(reversed(groups)) + "," + tail
+    return sign + ",".join(reversed(groups)) + "," + tail + cents
 
 
 def explain(row: dict) -> str:
@@ -329,6 +339,39 @@ def _guarded_text(text: str) -> tuple[str, bool]:
     return text or "", False
 
 
+def load_error(exc: Exception, data_dir: Path, results_path: Path) -> str:
+    """What went wrong loading the desk's data, in words a person can act on."""
+
+    import traceback
+
+    traceback.print_exception(exc)
+    busy = JOB.state in ("running", "generating")
+    if isinstance(exc, json.JSONDecodeError):
+        if busy:
+            return "A run is writing new results. This page fills in when it finishes."
+        return (
+            f"{results_path.name} could not be read ({exc.msg}, line {exc.lineno}). "
+            "Press Run again to write it afresh."
+        )
+    if isinstance(exc, FileNotFoundError):
+        return f"A file is missing: {exc.filename}. Check the data folder {data_dir}."
+    if isinstance(exc, OSError):
+        if busy:
+            return "A run is writing the data. This page fills in when it finishes."
+        return f"Could not open {exc.filename or data_dir}: {exc.strerror or exc}."
+    if isinstance(exc, csv.Error):
+        return f"A CSV file in {data_dir} is not valid CSV: {exc}."
+    if isinstance(exc, KeyError):
+        return (
+            f"A column the desk needs is missing: {exc}. "
+            f"Check the headers of the CSV files in {data_dir} against data/SCHEMA.md."
+        )
+    return (
+        f"Could not read the data in {data_dir}: {exc}. "
+        "If you just changed the data, restart the desk so it runs the current code."
+    )
+
+
 def _load(data_dir: Path, results_path: Path) -> dict:
     meta_path = data_dir / "meta.json"
     meta = (
@@ -357,7 +400,7 @@ def _load(data_dir: Path, results_path: Path) -> dict:
             "agreement_ids": ids,
             "finding": record.get("finding") or "",
             "reason": record.get("reason") or "",
-            "disputable_amount": int(record.get("disputable_amount") or 0),
+            "disputable_amount": money(str(record.get("disputable_amount") or 0)),
             "route": record.get("route") or "",
             "evidence": record.get("evidence") or [],
             "sales_context": record.get("sales_context") or "",
@@ -369,7 +412,7 @@ def _load(data_dir: Path, results_path: Path) -> dict:
             "date": source.get("date", ""),
             "period_start": source.get("period_start", ""),
             "period_end": source.get("period_end", ""),
-            "amount": int(source.get("amount") or 0),
+            "amount": money(str(source.get("amount") or 0)),
             "stores_cited": source.get("stores_cited", ""),
             "reference_text": text,
             "injection": removed,
@@ -1593,8 +1636,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             loaded = _load(self.data_dir, self.results_path)
-        except (OSError, csv.Error, json.JSONDecodeError, KeyError, ValueError):
-            self._json(409, {"error": "data is being rewritten"})
+        except (OSError, csv.Error, json.JSONDecodeError, KeyError, ValueError) as exc:
+            self._json(409, {"error": load_error(exc, self.data_dir, self.results_path)})
             return
         if parsed.path == "/api/overview":
             payload = overview(loaded)

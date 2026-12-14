@@ -21,6 +21,7 @@ from typing import Any
 from shelfguard.agreements import parse_terms
 from shelfguard.assistant.data import Data, contradiction
 from shelfguard.assistant.sql import QueryRefused, run_query, schema_text
+from shelfguard.csvdata import money
 from shelfguard.quality import KINDS, scan, summarise
 from shelfguard.rules_config import get_rule, load_rules, set_rule, version
 
@@ -138,6 +139,13 @@ def noncompliant_stores(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def rupees(amount: float) -> int | float:
+    """A sum of amounts, without float noise: whole rupees as an int, else to the paisa."""
+
+    value = round(amount, 2)
+    return int(value) if value.is_integer() else value
+
+
 def partial_disputes(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
     data = ctx.data
     if not data.results:
@@ -145,7 +153,7 @@ def partial_disputes(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
             "Partial disputes", "No results yet: run the use case first (make eval)."
         )
     retailer_of = {item.deduction_id: item.retailer_id for item in data.deductions}
-    totals: Counter[str] = Counter()
+    totals: dict[str, float] = defaultdict(float)
     counts: Counter[str] = Counter()
     lines: dict[str, list[str]] = defaultdict(list)
     for row in data.results.values():
@@ -154,7 +162,7 @@ def partial_disputes(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
         retailer = retailer_of.get(row["deduction_id"], "")
         if args.get("retailer_id") and retailer != args["retailer_id"]:
             continue
-        totals[retailer] += int(row.get("disputable_amount") or 0)
+        totals[retailer] += money(str(row.get("disputable_amount") or 0))
         counts[retailer] += 1
         lines[retailer].append(row["deduction_id"])
     rows = [
@@ -162,7 +170,7 @@ def partial_disputes(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
             "retailer_id": retailer,
             "retailer": data.retailer_name(retailer),
             "partial_lines": counts[retailer],
-            "partial_inr": totals[retailer],
+            "partial_inr": rupees(totals[retailer]),
             "deductions": "|".join(lines[retailer][:6]),
         }
         for retailer in sorted(totals, key=lambda item: -totals[item])
@@ -170,7 +178,7 @@ def partial_disputes(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
     text = (
         "A partial dispute claws back only the amount above the agreed fee; the earned part stays. "
         + (
-            f"{len(rows)} retailers have one, INR {sum(totals.values()):,} in total. "
+            f"{len(rows)} retailers have one, INR {rupees(sum(totals.values())):,} in total. "
             f"Largest: {rows[0]['retailer']} with INR {rows[0]['partial_inr']:,} over {rows[0]['partial_lines']} lines."
             if rows
             else "None in this run."
@@ -451,23 +459,27 @@ def dispute_summary(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
     retailer = _retailer_filter(ctx, args)
     routes: Counter[str] = Counter()
     reasons: Counter[str] = Counter()
-    money: Counter[str] = Counter()
+    money_by_route: dict[str, float] = defaultdict(float)
     for row in data.results.values():
         if retailer and retailer_of.get(row["deduction_id"]) != retailer:
             continue
         routes[row["route"]] += 1
         reasons[row["reason"] or row["finding"]] += 1
-        money[row["route"]] += int(row.get("disputable_amount") or 0)
+        money_by_route[row["route"]] += money(str(row.get("disputable_amount") or 0))
     rows = [
-        {"route": route, "lines": count, "disputable_inr": money[route]}
+        {
+            "route": route,
+            "lines": count,
+            "disputable_inr": rupees(money_by_route[route]),
+        }
         for route, count in routes.most_common()
     ]
     rows += [
         {"reason": reason, "lines": count} for reason, count in reasons.most_common()
     ]
     text = (
-        f"Filed automatically: {routes['auto_filed']} lines, INR {money['auto_filed']:,}. "
-        f"Analyst queue: {routes['analyst']} (INR {money['analyst']:,} above the limit). "
+        f"Filed automatically: {routes['auto_filed']} lines, INR {rupees(money_by_route['auto_filed']):,}. "
+        f"Analyst queue: {routes['analyst']} (INR {rupees(money_by_route['analyst']):,} above the limit). "
         f"Held for REVIEW DATA: {routes['review_data']}. Valid, left alone: {routes['none']}."
     )
     return _result(
@@ -533,7 +545,10 @@ def analyst_queue(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
         and (not retailer or retailer_of.get(row["deduction_id"]) == retailer)
     ]
     rows.sort(
-        key=lambda row: (row["route"] != "review_data", -int(row["amount_inr"] or 0))
+        key=lambda row: (
+            row["route"] != "review_data",
+            -money(str(row["amount_inr"] or 0)),
+        )
     )
     return _result(
         "What needs a person",
