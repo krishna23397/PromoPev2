@@ -18,6 +18,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Icon } from "@/components/studio/Icon";
+import { IconRail, railRoutes, type RailId } from "@/components/studio/IconRail";
 import { Logo } from "@/components/studio/Logo";
 import { SectionPanel, SECTIONS, type Counts } from "@/components/shelfguard/Nav";
 import { KpisView } from "@/components/shelfguard/Kpis";
@@ -28,16 +29,31 @@ import { AgreementsView } from "@/components/shelfguard/Agreements";
 import { QualityView, RulesView } from "@/components/shelfguard/DataRules";
 import { VisitsView } from "@/components/shelfguard/Visits";
 import { MetricsView, ResearchView, RunView } from "@/components/shelfguard/Prove";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ChatView } from "@/components/shelfguard/Chat";
+import { AskPanel } from "@/components/shelfguard/AskPanel";
 import { ErrorBox } from "@/components/shelfguard/parts";
-import { PlayIcon } from "@/lib/icons";
+import { MessageCircleQuestionIcon, PlayIcon } from "@/lib/icons";
 import { navigate } from "@/lib/router";
 import { useMedia } from "@/lib/useMedia";
-import { STEPS, finishedAt, num, parsePath, running, sectionPath, stepProgress, useApi, useJob, type Overview, type Quality, type RunConfig } from "@/lib/shelfguard";
+import { STEPS, finishedAt, parsePath, pct as share, running, sectionPath, stepProgress, useApi, useJob, type Overview, type Quality, type RunConfig, type Score } from "@/lib/shelfguard";
 
-/** The menu's width in px: one panel, ShelfGuard's places (the rest of ROIzor is in its header's switcher) */
-const MENU_PX = 256;
-const MENU_MIN_PX = 210;
+/** The pass test's five numbers, for the badge's tooltip */
+const passLine = (s: Score) =>
+  [
+    `Right deal ${share(s.match_accuracy)} (need 90%)`,
+    `Right finding on planted lines ${share(s.finding_accuracy)} (need 85%)`,
+    `Filed automatically ${share(s.auto_rate)} (need 60%)`,
+    `Earned lines filed ${s.valid_filed} (need 0)`,
+    `Filings without evidence ${s.evidence_gaps} (need 0)`,
+  ].join("\n");
+
+/** The left panel's widths in px, as in the Studio: the rail (48 closed, 212 open) and the places beside it */
+const RAIL_PX = { closed: 48, open: 212 };
+const MENU_PX = 236;
+const MENU_MIN_PX = 200;
+/** The ShelfGuard menu as a strip of icons, on the pages the rail leads to (Configure, KPIs) */
+const MENU_COMPACT_PX = 60;
 const pct = (px: number) => Math.round((px / Math.max(720, window.innerWidth - 24)) * 1000) / 10;
 
 export default function ShelfGuardPage({ path }: { path: string }) {
@@ -45,12 +61,30 @@ export default function ShelfGuardPage({ path }: { path: string }) {
   // A place the menu doesn't know (an old link, or a reload mid-update) opens the Overview, never a blank page
   const s = SECTIONS[section] ?? SECTIONS.overview;
   const narrow = useMedia("(max-width: 1100px)");
-  const sizes = useMemo(() => ({ menu: Math.min(50, pct(MENU_PX)), menuMin: Math.min(45, pct(MENU_MIN_PX)) }), []);
+  // The menu that leads to the page opens; the other shrinks. On ShelfGuard's own pages the rail closes to icons; on
+  // the pages the rail leads to (Configure, KPIs) it opens with names and the ShelfGuard menu shrinks to icons. The
+  // rail's toggle still works, until the next move between the two kinds of page
+  const railPage = section === "kpis" || section === "configure" || section === "ask" || section === "inspect";
+  // The ShelfGuard menu's tile opens or shrinks it, and the rail does the opposite; the rail's own toggle still works.
+  // Both go back to the page's choice on the next move between the two kinds of page
+  const [pick, setPick] = useState<{ railPage: boolean; menuCompact?: boolean; railOpen?: boolean } | null>(null);
+  const picked = pick && pick.railPage === railPage ? pick : null;
+  const menuCompact = picked?.menuCompact ?? railPage;
+  const railOpen = picked?.railOpen ?? menuCompact;
+  const toggleRail = () => setPick({ railPage, menuCompact, railOpen: !railOpen });
+  const toggleMenu = () => setPick({ railPage, menuCompact: !menuCompact });
+  const railW = railOpen ? RAIL_PX.open : RAIL_PX.closed;
+  const menuW = menuCompact ? MENU_COMPACT_PX : MENU_PX;
+  const sizes = useMemo(
+    () => ({ menu: Math.min(50, pct(railW + menuW)), menuMin: Math.min(45, pct(railW + (menuCompact ? MENU_COMPACT_PX : MENU_MIN_PX))) }),
+    [railW, menuW, menuCompact],
+  );
   const ov = useApi<Overview & { results_at?: string }>("/api/overview");
   const retailers = useApi<Record<string, string>>("/api/retailers");
   const quality = useApi<Quality>("/api/quality");
   const { job, start } = useJob();
   const [runError, setRunError] = useState("");
+  const [asking, setAsking] = useState(false);
   const busy = running(job);
   const o = ov.data;
 
@@ -85,6 +119,7 @@ export default function ShelfGuardPage({ path }: { path: string }) {
   const counts: Counts = o
     ? {
         analyst: { value: o.analyst },
+        "review-data": { value: o.review_data, tone: "danger" },
         disputes: { value: o.filed },
         quality: { value: errors, tone: errors ? "danger" : undefined },
         deductions: { value: o.deductions },
@@ -93,19 +128,10 @@ export default function ShelfGuardPage({ path }: { path: string }) {
 
   const progress = stepProgress(job?.log ?? []);
   const done = Object.keys(progress).length;
-  const dataset = o ? (o.data_dir.split(/[\\/]/).pop() ?? o.data_dir) : "";
-  const meta = o
-    ? [
-        `Data set "${dataset}"`,
-        `${num(o.deductions)} deductions`,
-        `${num(o.agreements)} agreement files`,
-        `as of ${o.as_of_date}`,
-        `${o.run?.model && o.run.model !== "offline" ? o.run.model : "offline"} (${o.config.method === "agent" ? "rules + agent" : "rules"}, ${o.config.match_method} matching${o.config.data_quality_gate ? ", gate on" : ""})`,
-      ].join(" · ")
-    : ov.error
-      ? ""
-      : "Reading the last run…";
 
+
+  /** ROIzor's rail: the Optimization studio is the Studio's home; other places open their own route */
+  const onRail = (r: RailId) => (railRoutes[r] ? navigate(railRoutes[r]) : r === "optimization" && navigate("/"));
 
   const chat = section === "ask" || section === "inspect";
   const body = (() => {
@@ -117,6 +143,7 @@ export default function ShelfGuardPage({ path }: { path: string }) {
       case "configure":
         return <ConfigureView job={job} onRun={runOrThrow} />;
       case "analyst":
+      case "review-data":
       case "deductions":
       case "disputes":
         return <DeductionsView key={`${section}${window.location.search}`} section={section} id={id} overview={o} retailers={retailers.data ?? {}} />;
@@ -141,12 +168,25 @@ export default function ShelfGuardPage({ path }: { path: string }) {
   })();
 
   const head = (
-    <header className="view__head">
+    <header className={chat ? "view__head sg-playhead" : "view__head"}>
       <div className="view__title">
-        <h1 id="sg-title">{s.title}</h1>
-        <p className="muted">{s.lead}</p>
-        {meta && <p className="small muted">{meta}</p>}
+        {/* The Playground's tabs say where you are; its title stays for screen readers */}
+        <h1 id="sg-title" className={chat ? "sr-only" : undefined}>{s.title}</h1>
       </div>
+      {chat && (
+        // The Playground's two assistants, as tabs: each has its own address, so a link can open either
+        <SegmentedControl<"ask" | "inspect">
+          kind="tabs"
+          className="sg-playtabs"
+          aria-label="Assistant"
+          value={section}
+          onChange={(m) => navigate(sectionPath(m))}
+          options={[
+            { value: "ask", label: "Ask ShelfGuard" },
+            { value: "inspect", label: "Inspect ShelfGuard" },
+          ]}
+        />
+      )}
     </header>
   );
 
@@ -168,7 +208,7 @@ export default function ShelfGuardPage({ path }: { path: string }) {
               { label: s.title },
             ]}
           />
-          {o?.score && !busy && <Badge className="sg-passbadge" tone={o.score.passed ? "success" : "danger"} dot>{o.score.passed ? "Passes the test" : "Fails the test"}</Badge>}
+          {o?.score && !busy && <Badge className="sg-passbadge" tone={o.score.passed ? "success" : "danger"} dot title={passLine(o.score)}>{o.score.passed ? "Passes the test" : "Fails the test"}</Badge>}
         </div>
         {/* The Studio's top bar has its modes in the middle; ShelfGuard's places are in the panel, so it's empty */}
         <span aria-hidden />
@@ -187,21 +227,28 @@ export default function ShelfGuardPage({ path }: { path: string }) {
             o?.results_at && <span className="small muted sg-lastrun">{`Last run ${o.results_at}`}</span>
           )}
           <Separator orientation="vertical" className="app-header__sep" />
+          {!chat && (
+            <Button variant="secondary" size="sm" icon={<Icon icon={MessageCircleQuestionIcon} />} aria-haspopup="dialog" aria-expanded={asking} onClick={() => setAsking(true)}>
+              Ask ShelfGuard
+            </Button>
+          )}
           <Button variant="primary" size="sm" icon={<Icon icon={PlayIcon} />} loading={busy} disabled={busy} onClick={() => run()}>
             {busy ? "Running" : "Run again"}
           </Button>
         </div>
       </header>
+      <AskPanel open={asking && !chat} onClose={() => setAsking(false)} />
       <div className="studio__frame">
         <main className="studio__design" aria-labelledby="sg-title">
           <ResizablePanelGroup key={narrow ? "narrow" : "wide"} direction="horizontal" className="studio__body">
-            <ResizablePanel key="menu" id="sg-menu-one" defaultSize={sizes.menu} minSize={sizes.menuMin} maxSize={50}>
-              <aside className="surface dock sg-dock" aria-label="Navigation">
-                <SectionPanel active={section} counts={counts} />
+            <ResizablePanel key="menu" id={`sg-menu${railOpen ? "-rail-open" : ""}${menuCompact ? "-compact" : ""}`} defaultSize={sizes.menu} minSize={sizes.menuMin} maxSize={50}>
+              <aside className="surface dock" aria-label="Navigation">
+                <IconRail active={section === "kpis" || section === "configure" ? section : chat ? "playground" : "shelfguard"} onChange={onRail} expanded={railOpen} onToggle={toggleRail} />
+                <SectionPanel active={section} counts={counts} compact={menuCompact} onToggle={toggleMenu} />
               </aside>
             </ResizablePanel>
             <ResizableHandle aria-label="Resize the menu" />
-            <ResizablePanel key="view" id="sg-view-one" minSize={40}>
+            <ResizablePanel key="view" id={`sg-view${railOpen ? "-rail" : ""}${menuCompact ? "-compact" : ""}`} minSize={40}>
               <section className="surface studio__view sg-view" aria-label={s.title}>
                 {chat ? (
                   <div className="sg-chatframe">

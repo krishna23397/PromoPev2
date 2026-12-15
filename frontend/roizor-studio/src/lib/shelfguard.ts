@@ -539,6 +539,19 @@ const numFmt = new Intl.NumberFormat("en-IN");
 export const inr = (v: number | null | undefined) => inrFmt.format(Number(v) || 0);
 export const num = (v: number | null | undefined) => numFmt.format(Number(v) || 0);
 /** ₹86.1 L, ₹1.2 Cr: lakh and crore, as Indian finance reads them */
+/**
+ * A figure's level against its criterion: on track, worth watching, or needs action. Colour is never the only cue:
+ * the figure is written out, a tile adds an icon, and the hover names the level and the criterion.
+ */
+export type Level = "ok" | "watch" | "act";
+export const LEVEL_LABEL: Record<Level, string> = { ok: "On track", watch: "Watch", act: "Act" };
+/** Higher is better: `good` or more is on track, `watch` or more is worth watching, less needs action */
+export const higher = (v: number | null | undefined, good: number, watch: number): Level | undefined =>
+  v == null || Number.isNaN(v) ? undefined : v >= good ? "ok" : v >= watch ? "watch" : "act";
+/** Lower is better: `good` or less is on track, `watch` or less is worth watching, more needs action */
+export const lower = (v: number | null | undefined, good: number, watch: number): Level | undefined =>
+  v == null || Number.isNaN(v) ? undefined : v <= good ? "ok" : v <= watch ? "watch" : "act";
+
 export function inrShort(v: number) {
   const a = Math.abs(v);
   if (a >= 1e7) return `₹${(v / 1e7).toFixed(2)} Cr`;
@@ -565,6 +578,54 @@ export const findingLabel = (row: { reason: string; finding: string }) =>
   row.reason ? reasonLabel(row.reason) : row.finding === "valid" ? "Earned" : reasonLabel(row.finding);
 export const humanize = (k: string) => k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
+/** Data columns in the words a CPG trade-marketing team uses; any other column is humanized */
+const COLUMN_LABELS: Record<string, string> = {
+  agreement_id: "Deal",
+  amount_inr: "Amount (₹)",
+  complete_pct: "Complete visits (%)",
+  compliance_pct: "Stores that kept the deal (%)",
+  compliance_threshold_pct: "Needed (%)",
+  complied: "Kept the deal",
+  contradictions: "Notes that contradict",
+  cost_usd: "Cost ($)",
+  cpu_s: "CPU time (s)",
+  deal_months: "Months on a deal",
+  deduction_id: "Deduction",
+  deductions: "Deductions",
+  disputable_inr: "Can dispute (₹)",
+  end_date: "Ends",
+  in_force: "In force",
+  last_visit: "Last visit",
+  mechanic: "Promotion type",
+  monthly_fee_inr: "Monthly fee (₹)",
+  months_checked: "Months checked",
+  months_failed: "Months the deal was missed",
+  months_unvisited: "Deal months with no visit",
+  months_visited: "Months visited",
+  oos: "Out of stock",
+  oos_rate_pct: "Visits out of stock (%)",
+  oos_reported: "Out of stock reported",
+  out_of_stock: "Out of stock",
+  out_of_stock_visits: "Visits out of stock",
+  partial_inr: "Deducted above the fee (₹)",
+  partial_lines: "Lines above the fee",
+  promo_code: "Promo code",
+  rep_id: "Field rep",
+  reps: "Field reps",
+  retailer_id: "Retailer",
+  route: "Where it went",
+  score: "Visit quality score",
+  shelf_share_pct: "Shelf share (%)",
+  start_date: "Starts",
+  store_id: "Store",
+  store_months: "Store-months",
+  units: "Units sold",
+  valid_filed: "Earned lines filed",
+  visits: "Visits",
+  wall_s: "Time (s)",
+};
+export const columnLabel = (k: string) => COLUMN_LABELS[k] ?? humanize(k);
+
 /* ---------- The workspace menu ---------- */
 
 export type SectionId =
@@ -572,6 +633,7 @@ export type SectionId =
   | "kpis"
   | "configure"
   | "analyst"
+  | "review-data"
   | "deductions"
   | "disputes"
   | "agreements"
@@ -584,21 +646,19 @@ export type SectionId =
   | "ask"
   | "inspect";
 
-export type NavGroupId = "recover" | "data" | "prove" | "assistant";
+export type NavGroupId = "recover" | "data" | "prove";
 export const NAV_GROUPS: { id: NavGroupId; title: string }[] = [
   { id: "recover", title: "Recover" },
   { id: "data", title: "Data & rules" },
   { id: "prove", title: "Run & prove" },
-  { id: "assistant", title: "Assistant" },
 ];
 
 const ORDER_KEY = "roizor-shelfguard-menu";
 type Order = Record<NavGroupId, SectionId[]>;
 export const DEFAULT_ORDER: Order = {
-  recover: ["overview", "kpis", "analyst", "deductions", "disputes", "agreements"],
-  data: ["configure", "visits", "quality", "rules"],
+  recover: ["overview", "analyst", "review-data", "deductions", "disputes", "agreements"],
+  data: ["visits", "quality", "rules"],
   prove: ["run", "research", "metrics"],
-  assistant: ["ask", "inspect"],
 };
 
 function readOrder(): Order {
@@ -608,12 +668,8 @@ function readOrder(): Order {
     // Keep only known places, each once; anything new since the order was saved goes at its group's end
     const out = {} as Order;
     for (const g of NAV_GROUPS) {
-      const list = [...new Set((raw[g.id] ?? []).filter((id) => DEFAULT_ORDER[g.id].includes(id)))];
-      // A place added since the order was saved goes in at its default position
-      DEFAULT_ORDER[g.id].forEach((id, i) => {
-        if (!list.includes(id)) list.splice(Math.min(i, list.length), 0, id);
-      });
-      out[g.id] = list;
+      const saved = (raw[g.id] ?? []).filter((id) => DEFAULT_ORDER[g.id].includes(id));
+      out[g.id] = [...new Set([...saved, ...DEFAULT_ORDER[g.id]])];
     }
     return out;
   } catch {
@@ -664,7 +720,7 @@ export function useMenuOrder() {
 /** /shelfguard/<section>/<id> */
 export function parsePath(path: string): { section: SectionId; id: string | null } {
   const [, , section, id] = path.split("/");
-  const known: SectionId[] = ["overview", "kpis", "configure", "analyst", "deductions", "disputes", "agreements", "visits", "quality", "rules", "run", "research", "metrics", "ask", "inspect"];
+  const known: SectionId[] = ["overview", "kpis", "configure", "analyst", "review-data", "deductions", "disputes", "agreements", "visits", "quality", "rules", "run", "research", "metrics", "ask", "inspect"];
   return { section: known.includes(section as SectionId) ? (section as SectionId) : "overview", id: id ? decodeURIComponent(id) : null };
 }
 export const sectionPath = (section: SectionId, id?: string | null) => `/shelfguard/${section}${id ? `/${encodeURIComponent(id)}` : ""}`;

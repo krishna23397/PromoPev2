@@ -1,18 +1,18 @@
 /*
  * The parts every ShelfGuard page is built from, on top of affectUI's Card, Badge and Spinner: a KPI tile, a list of
  * bars, a bar chart and a scatter (one series each, in the brand purple, with a hover title on every mark and the
- * table beside them as the text view), a table, and the loading and error states.
+ * table beside them as the text view), a table, and the error state (the loading states are in Skeleton.tsx).
  */
 import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Spinner } from "@/components/ui/spinner";
 import { Icon } from "@/components/studio/Icon";
 import { TileIcon } from "@/components/studio/Dashboard";
-import { CircleCheckIcon, CircleXIcon, SkipIcon, type IconData } from "@/lib/icons";
-import { ROUTE_LABEL, ROUTE_TONE, finishedAt, humanize, type AlreadyFinished } from "@/lib/shelfguard";
+import { AlertIcon, CircleCheckIcon, CircleXIcon, SkipIcon, type IconData } from "@/lib/icons";
+import { useCountUp } from "@/lib/useCountUp";
+import { LEVEL_LABEL, ROUTE_LABEL, ROUTE_TONE, columnLabel, finishedAt, humanize, type AlreadyFinished, type Level } from "@/lib/shelfguard";
 
 /** The run asked for already finished with the same inputs, so it wasn't run again: says so, and offers to run it anyway */
 export function AlreadyDone({ already, onForce, busy }: { already: AlreadyFinished; onForce?: () => void; busy?: boolean }) {
@@ -43,7 +43,27 @@ export function Section({ title, icon, aside, children, className }: { title: Re
 
 /** A stat card, as on the Studio's Report: the label on its icon tile, the figure, a note. With onClick the whole card
  *  is the button (its title's button covers the card) */
-export function Kpi({ label, value, note, icon, onClick, active }: { label: string; value: ReactNode; note?: ReactNode; icon?: IconData; onClick?: () => void; active?: boolean }) {
+/** A figure that counts up to its value (every number in it, in its own format) */
+export function CountUp({ text, delay }: { text: string | number; delay?: number }) {
+  return <>{useCountUp(String(text), { delay })}</>;
+}
+
+const LEVEL_ICON: Record<Level, IconData> = { ok: CircleCheckIcon, watch: AlertIcon, act: CircleXIcon };
+
+/** A figure in its level's colour, with the level's icon; the hover names the level and its criterion */
+export function Leveled({ level, criterion, children }: { level?: Level; criterion?: string; children: ReactNode }) {
+  if (!level) return <>{children}</>;
+  return (
+    <span className="sg-level" data-level={level} title={`${LEVEL_LABEL[level]}${criterion ? `: ${criterion}` : ""}`}>
+      {children}
+      <span className="sg-level__icon" role="img" aria-label={LEVEL_LABEL[level]}>
+        <Icon icon={LEVEL_ICON[level]} size={16} />
+      </span>
+    </span>
+  );
+}
+
+export function Kpi({ label, value, note, icon, onClick, active, level, criterion }: { label: string; value: ReactNode; note?: ReactNode; icon?: IconData; onClick?: () => void; active?: boolean; level?: Level; criterion?: string }) {
   return (
     <Card className="report__stat" interactive={!!onClick} selected={active}>
       <CardHeader
@@ -63,7 +83,9 @@ export function Kpi({ label, value, note, icon, onClick, active }: { label: stri
         }
       />
       <CardContent className="report__stat-body">
-        <span className="report__stat-value">{value}</span>
+        <span className="report__stat-value">
+          <Leveled level={level} criterion={criterion}>{typeof value === "string" || typeof value === "number" ? <CountUp text={value} /> : value}</Leveled>
+        </span>
         {note && <span className="report__stat-delta small muted">{note}</span>}
       </CardContent>
     </Card>
@@ -78,15 +100,6 @@ export function RouteBadge({ route }: { route: string }) {
   );
 }
 
-export function Loading({ what = "Loading" }: { what?: string }) {
-  return (
-    <div className="sg-loading" role="status">
-      <Spinner size={16} />
-      <span>{what}…</span>
-    </div>
-  );
-}
-
 export function ErrorBox({ error }: { error: string }) {
   return (
     <div className="sg-error" role="alert">
@@ -95,7 +108,7 @@ export function ErrorBox({ error }: { error: string }) {
   );
 }
 
-export type BarItem = { label: string; value: number; display?: string; tone?: "ok" | "err" | "gold"; onClick?: () => void; hint?: string };
+export type BarItem = { label: string; value: number; display?: string; tone?: "ok" | "err" | "gold"; level?: Level; onClick?: () => void; hint?: string };
 
 /** A top list, as on the Studio's Report: each bar relative to the largest, its value written out (never colour
  *  alone). A row with onClick is a button across the row */
@@ -103,14 +116,18 @@ export function Bars({ items, label }: { items: BarItem[]; label: string }) {
   const max = Math.max(1e-9, ...items.map((i) => i.value));
   return (
     <ul className="report__bars sg-bars" aria-label={label}>
-      {items.map((i) => {
+      {items.map((i, row) => {
+        // Each row grows in a moment after the one above, and its figure counts up with it
+        const delay = row * 60;
         const inner = (
           <>
-            <span className="report__bar-label" title={i.hint ?? i.label}>{i.label}</span>
+            <span className="report__bar-label" title={`${i.hint ?? i.label}${i.level ? ` · ${LEVEL_LABEL[i.level]}` : ""}`}>{i.label}</span>
             <span className="report__bar-track" aria-hidden>
-              <span className="report__bar" data-tone={i.tone} style={{ width: `${i.value > 0 ? Math.max(2, (i.value / max) * 100) : 0}%` }} />
+              <span className="report__bar" data-tone={i.tone} data-level={i.level} style={{ width: `${i.value > 0 ? Math.max(2, (i.value / max) * 100) : 0}%`, animationDelay: `${delay}ms` }} />
             </span>
-            <span className="report__bar-value small">{i.display ?? i.value}</span>
+            <span className="report__bar-value small" data-level={i.level}>
+              <CountUp text={i.display ?? i.value} delay={delay} />
+            </span>
           </>
         );
         return i.onClick ? (
@@ -133,7 +150,7 @@ const fmtNum = (v: number) => (Math.abs(v) >= 1000 ? new Intl.NumberFormat("en-I
 const n = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
 
 /** Vertical bars, one series: 4px rounded tops on the baseline, a value over each bar, a title on hover */
-export function BarChart({ rows, x, y, label, max = 14 }: { rows: Record<string, unknown>[]; x: string; y: string; label?: string; max?: number }) {
+export function BarChart({ rows, x, y, label, max = 14, level }: { rows: Record<string, unknown>[]; x: string; y: string; label?: string; max?: number; level?: (v: number, row: Record<string, unknown>) => Level | undefined }) {
   const data = rows.filter((r) => r[y] !== null && r[y] !== undefined && !Number.isNaN(Number(r[y]))).slice(0, max);
   if (!data.length) return null;
   const W = 640, H = 236, L = 8, B = 40, T = 40;
@@ -149,12 +166,15 @@ export function BarChart({ rows, x, y, label, max = 14 }: { rows: Record<string,
         const h = Math.max(1, (n(r[y]) / top) * (H - B - T));
         const cx = L + i * bw + bw / 2;
         const name = String(r[x] ?? "");
+        const lv = level?.(n(r[y]), r);
         return (
           <g key={`${name}-${i}`}>
-            <title>{`${name}: ${fmtNum(n(r[y]))}`}</title>
+            <title>{`${name}: ${fmtNum(n(r[y]))}${lv ? ` · ${LEVEL_LABEL[lv]}` : ""}`}</title>
             <rect className="sg-chart__hit" x={cx - bw / 2} y={T - 10} width={bw} height={H - B - T + 10} />
-            <path className="sg-chart__bar" d={`M${cx - barW / 2},${H - B} v${-(h - 4)} q0,-4 4,-4 h${barW - 8} q4,0 4,4 v${h - 4} z`} />
-            <text className="sg-chart__value" x={cx} y={H - B - h - 6} textAnchor="middle">{fmtNum(n(r[y]))}</text>
+            <path className="sg-chart__bar" data-level={lv} style={{ animationDelay: `${i * 50}ms` }} d={`M${cx - barW / 2},${H - B} v${-(h - 4)} q0,-4 4,-4 h${barW - 8} q4,0 4,4 v${h - 4} z`} />
+            <text className="sg-chart__value" x={cx} y={H - B - h - 6} textAnchor="middle" style={{ animationDelay: `${i * 50}ms` }}>
+              <CountUp text={fmtNum(n(r[y]))} delay={i * 50} />
+            </text>
             <text x={cx} y={H - B + 16} textAnchor="middle">{name.length > fit ? `${name.slice(0, fit - 1)}…` : name}</text>
           </g>
         );
@@ -186,7 +206,7 @@ export function Scatter({ rows, x, y, id }: { rows: Record<string, unknown>[]; x
       ))}
       <line className="sg-chart__axis" x1={L} x2={W - R} y1={H - B} y2={H - B} />
       {rows.map((r, i) => (
-        <circle key={i} className="sg-chart__dot" cx={px(xs[i])} cy={py(ys[i])} r={4.5}>
+        <circle key={i} className="sg-chart__dot" cx={px(xs[i])} cy={py(ys[i])} r={4.5} style={{ animationDelay: `${Math.min(i, 40) * 15}ms` }}>
           <title>{`${id ? `${String(r[id] ?? "")}: ` : ""}${fmtNum(xs[i])} ${humanize(x).toLowerCase()}, ${fmtNum(ys[i])} ${humanize(y).toLowerCase()}`}</title>
         </circle>
       ))}
@@ -219,7 +239,7 @@ export function DataTable<R extends Record<string, unknown>>({ rows, columns, on
   label?: string;
 }) {
   if (!rows.length) return <p className="muted small sg-none">Nothing to show.</p>;
-  const cols: Column<R>[] = columns ?? Object.keys(rows[0]).map((k) => ({ key: k, label: humanize(k), num: typeof rows[0][k] === "number" }));
+  const cols: Column<R>[] = columns ?? Object.keys(rows[0]).map((k) => ({ key: k, label: columnLabel(k), num: typeof rows[0][k] === "number" }));
   return (
     <div className="sg-tablewrap" data-flat={flat || undefined}>
       <table className="sg-table" aria-label={label}>

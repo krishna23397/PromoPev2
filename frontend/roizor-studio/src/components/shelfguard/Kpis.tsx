@@ -5,8 +5,9 @@
  */
 import { BadgePercentIcon, CalendarIcon, GaugeIcon, HandCoinsIcon, IndianRupeeIcon, PackageIcon, StoreIcon, TrendingUpIcon } from "@/lib/icons";
 import { navigate } from "@/lib/router";
-import { humanize, inrShort, num, sectionPath, useApi, type KpiDeal, type KpiRetailer, type KpiStore, type Kpis } from "@/lib/shelfguard";
-import { BarChart, Bars, DataTable, ErrorBox, Kpi, Loading, Section, type Column } from "./parts";
+import { higher, lower, humanize, inrShort, num, sectionPath, useApi, type KpiDeal, type KpiRetailer, type KpiStore, type Kpis } from "@/lib/shelfguard";
+import { BarChart, Bars, DataTable, ErrorBox, Kpi, Section, type Column } from "./parts";
+import { KpisSkeleton } from "./Skeleton";
 
 const p = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${v.toFixed(1)}%`);
 const signed = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
@@ -19,7 +20,7 @@ const median = (xs: number[]) => {
 export function KpisView() {
   const k = useApi<Kpis>("/api/kpis");
   if (k.error && !k.data) return <ErrorBox error={k.error} />;
-  if (!k.data) return <Loading what="Working out the KPIs" />;
+  if (!k.data) return <KpisSkeleton />;
   const { headline: h, retailers, months, deals, weakest_stores: weakest } = k.data;
 
   // Median lift per kind of offer: which mechanic moves the most units
@@ -67,40 +68,40 @@ export function KpisView() {
 
       <div className="report__stats">
         <Kpi icon={IndianRupeeIcon} label="Taken by retailers" value={inrShort(h.deducted_inr)} note={`${num(h.lines)} deduction lines`} onClick={() => navigate(sectionPath("deductions"))} />
-        <Kpi icon={HandCoinsIcon} label="Unearned" value={p(h.unearned_pct)} note={`${inrShort(h.filed_inr)} filed · ${inrShort(h.analyst_inr)} with a person`} onClick={() => navigate(sectionPath("disputes"))} />
-        <Kpi icon={StoreIcon} label="Shops that complied" value={p(h.compliance_pct)} note={`${num(h.store_months)} shop-months checked against the visits`} onClick={() => navigate(sectionPath("visits"))} />
-        <Kpi icon={PackageIcon} label="Out of stock" value={p(h.oos_rate_pct)} note={`of ${num(h.visits)} store visits`} />
-        <Kpi icon={TrendingUpIcon} label="Median sales lift" value={signed(h.median_lift_pct)} note={`${h.deals_with_lift} of ${h.deals} deals, against the ${k.data.baseline_weeks} weeks before`} />
+        <Kpi icon={HandCoinsIcon} label="Unearned" value={p(h.unearned_pct)} level={lower(h.unearned_pct, 10, 20)} criterion="10% or less on track, 20% or less watch" note={`${inrShort(h.filed_inr)} filed · ${inrShort(h.analyst_inr)} with a person`} onClick={() => navigate(sectionPath("disputes"))} />
+        <Kpi icon={StoreIcon} label="Shops that complied" value={p(h.compliance_pct)} level={higher(h.compliance_pct, 95, 85)} criterion="95% or more on track, 85% or more watch" note={`${num(h.store_months)} shop-months checked against the visits`} onClick={() => navigate(sectionPath("visits"))} />
+        <Kpi icon={PackageIcon} label="Out of stock" value={p(h.oos_rate_pct)} level={lower(h.oos_rate_pct, 5, 10)} criterion="5% of visits or less on track, 10% or less watch" note={`of ${num(h.visits)} store visits`} />
+        <Kpi icon={TrendingUpIcon} label="Median sales lift" value={signed(h.median_lift_pct)} level={higher(h.median_lift_pct, 10, 0)} criterion="10% or more on track, any rise watch, a fall needs action" note={`${h.deals_with_lift} of ${h.deals} deals, against the ${k.data.baseline_weeks} weeks before`} />
       </div>
 
       <div className="sg-grid sg-grid--2">
-        <Section title="Unearned, by retailer" icon={HandCoinsIcon} aside={<span className="small muted">filed + with a person · share of what they took</span>}>
+        <Section title="Unearned deductions, by retailer" icon={HandCoinsIcon} aside={<span className="small muted">₹ not earned · % of what the retailer deducted</span>}>
           <Bars
             label="Unearned amount by retailer"
             items={[...retailers]
               .sort((a, b) => b.filed_inr + b.analyst_inr - (a.filed_inr + a.analyst_inr))
-              .map((r) => ({ label: r.retailer, value: r.filed_inr + r.analyst_inr, display: `${inrShort(r.filed_inr + r.analyst_inr)} · ${p(r.unearned_pct)}`, hint: `${r.retailer}: took ${inrShort(r.deducted_inr)}, ${p(r.unearned_pct)} unearned` }))}
+              .map((r) => ({ label: r.retailer, value: r.filed_inr + r.analyst_inr, display: `${inrShort(r.filed_inr + r.analyst_inr)} · ${p(r.unearned_pct)}`, level: lower(r.unearned_pct, 10, 20), hint: `${r.retailer}: took ${inrShort(r.deducted_inr)}, ${p(r.unearned_pct)} unearned` }))}
           />
         </Section>
-        <Section title="Shops that complied, by retailer" icon={StoreIcon} aside={<span className="small muted">share of shop-months · out of stock</span>}>
+        <Section title="Promotion compliance, by retailer" icon={StoreIcon} aside={<span className="small muted">% of store-months that kept the deal · % of visits out of stock</span>}>
           <Bars
             label="Compliance by retailer"
             items={[...retailers]
               .filter((r) => r.compliance_pct !== null)
               .sort((a, b) => (a.compliance_pct ?? 0) - (b.compliance_pct ?? 0))
-              .map((r) => ({ label: r.retailer, value: r.compliance_pct ?? 0, display: `${p(r.compliance_pct)} · ${p(r.oos_rate_pct)}`, hint: `${r.retailer}: ${r.store_months} shop-months, out of stock on ${p(r.oos_rate_pct)} of visits` }))}
+              .map((r) => ({ label: r.retailer, value: r.compliance_pct ?? 0, display: `${p(r.compliance_pct)} · ${p(r.oos_rate_pct)}`, level: higher(r.compliance_pct, 95, 85), hint: `${r.retailer}: ${r.store_months} shop-months, out of stock on ${p(r.oos_rate_pct)} of visits` }))}
           />
         </Section>
       </div>
 
       <div className="sg-grid sg-grid--2">
-        <Section title="Compliance by month" icon={CalendarIcon} aside={<span className="small muted">% of shop-months</span>}>
-          <BarChart rows={months} x="month" y="compliance_pct" label="Shops that complied (%)" max={18} />
+        <Section title="Promotion compliance, by month" icon={CalendarIcon} aside={<span className="small muted">% of store-months that kept the deal</span>}>
+          <BarChart rows={months} x="month" y="compliance_pct" label="Stores that kept the deal (%)" max={18} level={(v) => higher(v, 95, 85)} />
         </Section>
-        <Section title="Sales lift, by kind of offer" icon={BadgePercentIcon} aside={<span className="small muted">median across deals</span>}>
+        <Section title="Sales uplift, by promotion type" icon={BadgePercentIcon} aside={<span className="small muted">median uplift against the weeks before · number of deals</span>}>
           <Bars
             label="Median sales lift by kind of offer"
-            items={mechanics.map((m) => ({ label: humanize(m.mechanic), value: Math.max(0, m.lift), display: `${signed(m.lift)} · ${m.deals} deals`, hint: `${humanize(m.mechanic)}: median lift ${signed(m.lift)} over ${m.deals} deals` }))}
+            items={mechanics.map((m) => ({ label: humanize(m.mechanic), value: Math.max(0, m.lift), display: `${signed(m.lift)} · ${m.deals} deals`, level: higher(m.lift, 10, 0), hint: `${humanize(m.mechanic)}: median lift ${signed(m.lift)} over ${m.deals} deals` }))}
           />
           <p className="small muted sg-kpi-note">
             {`Units a week of the deal's products in the deal's shops, during the deal, against the ${k.data.baseline_weeks} weeks before it.`}
@@ -110,15 +111,15 @@ export function KpisView() {
         </Section>
       </div>
 
-      <Section title="Retailers" icon={GaugeIcon} aside={<span className="small muted">the figures behind the charts · open a retailer for its deductions</span>}>
+      <Section title="Retailer scorecard" icon={GaugeIcon} aside={<span className="small muted">the figures behind the charts · click a retailer to see its deductions</span>}>
         <DataTable rows={retailers} columns={retailerCols} rowKey={(r) => r.retailer_id} onRow={(r) => navigate(`${sectionPath("deductions")}?q=${encodeURIComponent(r.retailer_id)}`)} flat label="KPIs by retailer" />
       </Section>
 
-      <Section title="Sales lift, by deal" icon={TrendingUpIcon} aside={<span className="small muted">highest lift first · open a deal to see its terms</span>}>
+      <Section title="Sales uplift, by deal" icon={TrendingUpIcon} aside={<span className="small muted">highest uplift first · click a deal to see its terms</span>}>
         <DataTable rows={dealRows} columns={dealCols} rowKey={(d) => d.agreement_id} onRow={(d) => navigate(sectionPath("agreements", d.agreement_id))} flat label="Sales lift by deal" />
       </Section>
 
-      <Section title="Shops that miss most often" icon={StoreIcon} aside={<span className="small muted">months the visits showed the offer wasn't kept</span>}>
+      <Section title="Stores that miss the deal most often" icon={StoreIcon} aside={<span className="small muted">months where store visits showed the promotion wasn't in place</span>}>
         <DataTable rows={weakest} columns={storeCols} rowKey={(s) => s.store_id} flat label="Shops that miss most often" />
       </Section>
     </>

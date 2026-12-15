@@ -39,7 +39,8 @@ import {
   type SchemaCheck,
   type UploadResult,
 } from "@/lib/shelfguard";
-import { ErrorBox, Loading, Section, StatusIcon } from "./parts";
+import { ErrorBox, Section, StatusIcon } from "./parts";
+import { ConnectorsSkeleton } from "./Skeleton";
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
@@ -110,7 +111,7 @@ export function ConfigureView({ job, onRun }: { job: Job | null; onRun: (over?: 
   return (
     <>
       <UploadPanel job={job} onRun={onRun} />
-      {conn.error ? <ErrorBox error={conn.error} /> : !conn.data ? <Loading what="Reading the connectors" /> : <ConnectorsPanel data={conn.data} reload={conn.reload} job={job} onRun={onRun} />}
+      {conn.error ? <ErrorBox error={conn.error} /> : !conn.data ? <ConnectorsSkeleton /> : <ConnectorsPanel data={conn.data} reload={conn.reload} job={job} onRun={onRun} />}
     </>
   );
 }

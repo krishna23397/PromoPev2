@@ -1,4 +1,4 @@
-"""Ask PromoPe (business questions) and Inspect PromoPe (how the solution works).
+"""Ask ShelfGuard (business questions) and Inspect ShelfGuard (how the solution works).
 
 Plain functions, no agent framework:
 

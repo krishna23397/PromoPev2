@@ -8,6 +8,7 @@ import {
   FitIcon,
   HandIcon,
   KeyboardIcon,
+  CompactIcon,
   MapIcon,
   MinusIcon,
   PlayIcon,
@@ -64,6 +65,9 @@ export type CanvasToolbarProps = {
   onZoom: (z: number) => void;
   minimap: boolean;
   onMinimap: (on: boolean) => void;
+  /** Small Flowise-style nodes instead of the detailed cards */
+  compact: boolean;
+  onCompact: (on: boolean) => void;
   /** The add button's picker */
   adding: boolean;
   onAdding: (open: boolean) => void;
@@ -103,6 +107,7 @@ export function CanvasToolbar(p: CanvasToolbarProps) {
       </Button>
       <IconButton variant="ghost" size="sm" icon={PlusIcon} className="flow-toolbar__extra" label="Zoom in (+)" disabled={p.zoom >= p.maxZoom} onClick={() => p.onZoom(p.zoom * 1.2)} />
       <IconButton variant="ghost" size="sm" icon={MapIcon} label={p.minimap ? "Hide the minimap" : "Show the minimap"} pressed={p.minimap} onClick={() => p.onMinimap(!p.minimap)} />
+      <IconButton variant="ghost" size="sm" icon={CompactIcon} label={p.compact ? "Show the detailed steps" : "Show compact steps"} pressed={p.compact} onClick={() => p.onCompact(!p.compact)} />
       {(p.onValidate || p.onRun) && <Separator orientation="vertical" />}
       <span className="flow-toolbar__actions">
       {p.onValidate && (

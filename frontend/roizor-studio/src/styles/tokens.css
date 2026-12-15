@@ -54,6 +54,13 @@
   --run-err: #c4320a;
   --run-info: #2456d6;
   --run-ai: #8a35d6;
+  /* A figure's level against its criterion (KPI tiles, bars): on track, watch, act. The marks, and text-safe inks */
+  --level-ok: #17723f;
+  --level-watch: #c98a00;
+  --level-act: #c4320a;
+  --level-ok-fg: #166534;
+  --level-watch-fg: #8a5a00;
+  --level-act-fg: #b91c1c;
 
   /* Chips */
   --chip-ok-fg: #166534;
@@ -96,6 +103,7 @@
   --card-lift-hover: 0 0 0 1px #d6d3dc, 0 2px 4px rgba(16, 24, 40, 0.08), 0 10px 24px -6px rgba(16, 24, 40, 0.16);
   --pop-shadow: 0 4px 16px -4px rgba(0, 0, 0, 0.12);
   --pop-shadow-lg: 0 8px 32px -8px rgba(0, 0, 0, 0.24);
+  --scrim: rgba(27, 21, 48, 0.32);     /* the page behind a slide-over, dimmed */
 
   /* Text fields: the edge they take on focus */
   --field-focus: #5c0099;
@@ -140,6 +148,7 @@
 /* ---------- Dark: ink-derived surfaces with a warm purple cast; purple flips light, gold stays gold ---------- */
 :root.dark {
   color-scheme: dark;
+  --scrim: rgba(0, 0, 0, 0.55);
 
   /* affectUI theme tokens */
   --aui-subtle: #17131f;          /* canvas */
@@ -180,6 +189,12 @@
   --run-err: #f87171;
   --run-info: #8ab4ff;
   --run-ai: #c9a2f5;
+  --level-ok: #4ade80;
+  --level-watch: #fdc500;
+  --level-act: #f87171;
+  --level-ok-fg: #4ade80;
+  --level-watch-fg: #fdc500;
+  --level-act-fg: #f87171;
 
   /* Chips */
   --chip-ok-fg: #4ade80;

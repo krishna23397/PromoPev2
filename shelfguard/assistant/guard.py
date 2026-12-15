@@ -75,7 +75,7 @@ def check_question(text: str, mode: str, max_chars: int) -> str | None:
     if mode == "ask" and re.match(
         r"\s*(set|change|update)\b.*\b(rule|gate|limit|threshold|method)\b", text, re.I
     ):
-        return "Changing a rule is an Inspect PromoPe question."
+        return "Changing a rule is an Inspect ShelfGuard question."
     return None
 
 

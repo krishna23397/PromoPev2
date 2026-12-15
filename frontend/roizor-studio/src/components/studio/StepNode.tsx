@@ -52,6 +52,8 @@ export type StepNodeProps = {
   runMs?: number;
   /** Called by the title button and by the "Set: …" button */
   onSelect?: () => void;
+  /** A small Flowise-style node: the icon, the name and, under it, the status (or its kind when it's simply ready) */
+  compact?: boolean;
 };
 
 /** A step's status, as its card and its properties show it */
@@ -73,11 +75,32 @@ export function StepStatus({ needs = [], unset, off, kind, run, runMs }: { needs
  * the tray under it: its settings (or what's missing) on the left and, after a test run, how long it took on the
  * right. Every line is one line, so every card is the same height and nothing jumps when its status changes.
  */
-export function StepNode({ type, title, description, summary, needs = [], unset, off, selected, run, runMs, onSelect }: StepNodeProps) {
+export function StepNode({ type, title, description, summary, needs = [], unset, off, selected, run, runMs, onSelect, compact }: StepNodeProps) {
   const def = blockTypes[type];
   const kind = def?.kind ?? "automated";
   const label = `${kindLabel[kind]}: ${title}${needs.length ? " – needs input" : ""}`;
   const time = run === "done" && runMs != null ? fmtMs(runMs) : null;
+  if (compact) {
+    // Something worth a chip: a run state, off, or something missing. Otherwise the kind, in plain text
+    const notable = !!run || off || unset || needs.length > 0 || kind === "exception";
+    const hint = [title, `${kindLabel[kind]}${description ? `: ${description}` : ""}`, needs.length ? `Needs: ${needs[0]}` : summary].filter(Boolean).join("\n");
+    return (
+      <div className="step step--compact" data-off={off || undefined} data-run={run}>
+        <Card interactive selected={selected} as="article">
+          <CardHeader
+            icon={<KindTile type={type} />}
+            title={
+              <button type="button" aria-pressed={selected} aria-label={label} title={hint} onClick={onSelect}>
+                {title}
+              </button>
+            }
+            description={notable ? <StepStatus needs={needs} unset={unset} off={off} kind={kind} run={run} runMs={runMs} /> : kindLabel[kind]}
+            titleAs="h4"
+          />
+        </Card>
+      </div>
+    );
+  }
   return (
     <div className="step" data-off={off || undefined} data-run={run}>
       <Card interactive selected={selected} as="article">

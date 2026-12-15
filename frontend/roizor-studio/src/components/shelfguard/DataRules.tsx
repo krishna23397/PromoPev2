@@ -16,7 +16,8 @@ import { Badge } from "@/components/ui/badge";
 import { Icon } from "@/components/studio/Icon";
 import { DatabaseZapIcon, FileTextIcon, PlayIcon, SlidersHorizontalIcon, ShieldAlertIcon } from "@/lib/icons";
 import { api, humanize, refreshAll, useApi, type Quality, type QualityIssue, type Rules } from "@/lib/shelfguard";
-import { Bars, DataTable, ErrorBox, Kpi, Loading, Section } from "./parts";
+import { Bars, DataTable, ErrorBox, Kpi, Section } from "./parts";
+import { QualitySkeleton, RulesSkeleton } from "./Skeleton";
 
 const FILES = ["agreements", "visits.csv", "sales_weekly.csv", "deductions.csv"];
 const fileOf = (i: QualityIssue) => i.file.split("/")[0];
@@ -30,7 +31,7 @@ export function QualityView({ onRun, busy }: { onRun: (gate: boolean) => void; b
   const issues = q.data?.issues ?? [];
   const shown = useMemo(() => issues.filter((i) => (!sev || i.severity === sev) && (!file || fileOf(i) === file)), [issues, sev, file]);
   if (q.error) return <ErrorBox error={q.error} />;
-  if (!q.data) return <Loading what="Scanning the files" />;
+  if (!q.data) return <QualitySkeleton />;
   const gateOn = q.data.gate === "on";
   const per = (f: string, s?: string) => issues.filter((i) => fileOf(i) === f && (!s || i.severity === s)).length;
   const errors = issues.filter((i) => i.severity === "error").length;
@@ -84,7 +85,7 @@ export function QualityView({ onRun, busy }: { onRun: (gate: boolean) => void; b
       </div>
 
       <div className="sg-grid sg-grid--wide">
-        <Section title="Issues by kind, worst first" icon={DatabaseZapIcon} aside={<span className="small muted">{`${issues.length} issues, ${errors} errors`}</span>}>
+        <Section title="Data issues by type, most serious first" icon={DatabaseZapIcon} aside={<span className="small muted">{`${issues.length} issues, ${errors} errors`}</span>}>
           <DataTable
             label="Issues by kind"
             rows={q.data.summary}
@@ -98,7 +99,7 @@ export function QualityView({ onRun, busy }: { onRun: (gate: boolean) => void; b
             ]}
           />
         </Section>
-        <Section title="Errors per file" icon={FileTextIcon}>
+        <Section title="Errors in each data file" icon={FileTextIcon} aside={<span className="small muted">errors · of all issues in the file</span>}>
           <Bars label="Errors per file" items={FILES.map((f) => ({ label: f, value: per(f, "error"), tone: "err" as const, display: `${per(f, "error")} of ${per(f)}` }))} />
           <p className="small muted" style={{ margin: 0 }}>
             Errors can make a dispute wrong and are held when the gate is on. Warnings only touch the sales signals. Notes (a rep's note against the checkbox) are handled by the rules: the note wins.
@@ -163,7 +164,7 @@ const HINTS: Record<string, string> = {
 export function RulesView() {
   const r = useApi<Rules>("/api/rules");
   if (r.error) return <ErrorBox error={r.error} />;
-  if (!r.data) return <Loading what="Reading usecase/rules.yaml" />;
+  if (!r.data) return <RulesSkeleton />;
   const rules = r.data.rules;
   const top = Object.entries(rules).filter(([, v]) => typeof v !== "object" || v === null || Array.isArray(v));
   const groups = Object.entries(rules).filter(([, v]) => v && typeof v === "object" && !Array.isArray(v)) as [string, Record<string, unknown>][];
@@ -171,10 +172,10 @@ export function RulesView() {
     <>
       <div className="view__note small">
         <Badge tone="purple">{`version ${r.data.version}`}</Badge>
-        Each change is checked, written to usecase/rules.yaml and used by the next run. The same rules can be changed from Inspect PromoPe, e.g. "set data_quality.gate true".
+        Each change is checked, written to usecase/rules.yaml and used by the next run. The same rules can be changed from Inspect ShelfGuard, e.g. "set data_quality.gate true".
       </div>
       {top.length > 0 && (
-        <Section title="General" icon={SlidersHorizontalIcon}>
+        <Section title="General settings" icon={SlidersHorizontalIcon}>
           {top.map(([k, v]) => (
             <RuleRow key={k} path={k} value={v} />
           ))}

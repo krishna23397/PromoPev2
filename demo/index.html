@@ -227,7 +227,7 @@
         <button class="btn" id="open-quality" type="button">Data quality</button>
         <button class="btn" id="open-metrics" type="button">AI metrics</button>
         <button class="btn" id="open-tech" type="button">Techniques</button>
-        <button class="btn" id="open-chat" type="button">Ask PromoPe</button>
+        <button class="btn" id="open-chat" type="button">Ask ShelfGuard</button>
         <button class="btn" id="open-settings" type="button">Settings</button>
         <button class="btn primary" id="run" type="button">Run</button>
       </div>
@@ -325,8 +325,8 @@
   <dialog id="chat" class="drawer">
     <div class="chat-head">
       <div class="modes">
-        <button type="button" id="mode-ask" aria-pressed="true">Ask PromoPe</button>
-        <button type="button" id="mode-inspect" aria-pressed="false">Inspect PromoPe</button>
+        <button type="button" id="mode-ask" aria-pressed="true">Ask ShelfGuard</button>
+        <button type="button" id="mode-inspect" aria-pressed="false">Inspect ShelfGuard</button>
       </div>
       <h2></h2>
       <label class="small muted" id="chat-model-wrap"><input type="checkbox" id="chat-model" /> model</label>
@@ -334,7 +334,7 @@
       <button class="btn" type="button" id="chat-close">Close</button>
     </div>
     <div class="suggest" id="suggest"></div>
-    <div class="convo" id="convo"><p class="muted small">Ask PromoPe answers business questions from the data. Inspect PromoPe explains how the solution is built. Every answer shows the tools it called and where its numbers come from.</p></div>
+    <div class="convo" id="convo"><p class="muted small">Ask ShelfGuard answers business questions from the data. Inspect ShelfGuard explains how the solution is built. Every answer shows the tools it called and where its numbers come from.</p></div>
     <form class="chat-form" id="askform">
       <input type="text" id="question" placeholder="Top stores where compliance is not met" autocomplete="off" />
       <button class="btn primary" type="submit">Ask</button>
@@ -725,7 +725,7 @@
       const dlg = document.getElementById("metrics"); dlg.showModal();
       const m = await (await fetch("/api/metrics", { cache: "no-store" })).json();
       const body = document.getElementById("metrics-body");
-      if (!m.questions) { body.innerHTML = `<p class="muted">No questions yet. Ask PromoPe something first.</p>`; return; }
+      if (!m.questions) { body.innerHTML = `<p class="muted">No questions yet. Ask ShelfGuard something first.</p>`; return; }
       const tiles = [["answers", m.questions], ["p50 latency", m.latency_ms.p50 + " ms"], ["p95 latency", m.latency_ms.p95 + " ms"], ["cache hit rate", Math.round(m.cache_hit_rate * 100) + "%"],
         ["model calls", m.model_calls], ["tokens in / out", m.input_tokens + " / " + m.output_tokens], ["cost", "$" + m.cost_usd], ["refused / ungrounded", m.refused + " / " + m.ungrounded]];
       body.innerHTML = `<div class="tiles">${tiles.map(([k, v]) => `<div><b>${esc(v)}</b><span class="small muted">${esc(k)}</span></div>`).join("")}</div>
@@ -749,7 +749,7 @@
     }
     document.getElementById("open-tech").onclick = openTech;
 
-    // ---- Ask PromoPe / Inspect PromoPe ----
+    // ---- Ask ShelfGuard / Inspect ShelfGuard ----
     let askMode = "ask";
     let session = localStorage.getItem("promope-session") || Math.random().toString(36).slice(2, 10);
     localStorage.setItem("promope-session", session);

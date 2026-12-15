@@ -25,7 +25,7 @@
 - The analyst agent cannot change a finding. It can only add a brief and a disagreement flag.
 - When the model reads a missing agreement term (`shelfguard/llm_extract.py`), it must name a line that exists in the document. The value is then read from that line by the same parsers the rules use; a model value the line does not carry is thrown away. If nothing usable is found, the deductions on that agreement go to REVIEW DATA.
 
-## The chat (Ask and Inspect PromoPe)
+## The chat (Ask and Inspect ShelfGuard)
 
 | Layer | What it does |
 | --- | --- |

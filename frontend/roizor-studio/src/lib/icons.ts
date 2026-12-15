@@ -65,6 +65,7 @@ import {
   Mail,
   Map,
   Maximize,
+  Minimize2,
   MessageSquare,
   Minus,
   Moon,
@@ -188,6 +189,7 @@ export const MailIcon = lu(Mail);
 export const MapIcon = lu(Map);
 export const MessageIcon = lu(MessageSquare);
 export const MinusIcon = lu(Minus);
+export const CompactIcon = lu(Minimize2);
 export const MoonIcon = lu(Moon);
 export const PencilIcon = lu(PencilLine);
 export const PlayIcon = lu(Play);

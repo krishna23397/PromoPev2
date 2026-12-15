@@ -29,6 +29,31 @@ export const CARD_TOP = 0;
  *  padding, 8px of room under the status in the corner, then half the 40px header: the title's line over the kind's) */
 export const ANCHOR_Y = CARD_TOP + 48;
 
+/**
+ * How the canvas draws its steps. Detailed: the full cards above. Compact: small Flowise-style nodes (the icon, the
+ * name and a status) with the rows drawn closer together. The rows move only on screen: a flow keeps its saved
+ * positions, so switching back restores the detailed layout exactly.
+ */
+export type Geometry = {
+  /** A node's width */
+  w: number;
+  /** Where a connector meets a node's side */
+  anchor: number;
+  /** The room between two columns of nodes */
+  gutter: number;
+  /** How much closer the rows are drawn (1: as saved) */
+  k: number;
+};
+export const DETAILED: Geometry = { w: NODE_W, anchor: ANCHOR_Y, gutter: COL_W - NODE_W, k: 1 };
+/** A compact node is at least 240px wide and grows with its name up to 320px (a longer name takes two lines). With
+ *  a one-line name it's 64px tall (the 4px tray, 8px of padding, the 40px name and status lines, 8px, 4px). The canvas
+ *  measures each node, and the connectors meet it halfway down; these are the sizes before it's measured */
+export const COMPACT: Geometry = { w: 240, anchor: 32, gutter: COL_W - 240, k: 0.5 };
+/** The top row stays put when the rows close up */
+const ROW0 = 40;
+export const toView = (g: Geometry, y: number) => (g.k === 1 ? y : ROW0 + (y - ROW0) * g.k);
+export const toSaved = (g: Geometry, y: number) => (g.k === 1 ? y : Math.round(ROW0 + (y - ROW0) / g.k));
+
 /** The stage names, for headers and labels */
 export const stageNames = stages;
 

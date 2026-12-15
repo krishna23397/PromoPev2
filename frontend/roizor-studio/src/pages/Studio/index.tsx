@@ -15,8 +15,7 @@ import { AssistantPanel, flowEngine, type Message } from "@/components/studio/As
 import { Canvas, type Checks } from "@/components/studio/Canvas";
 import { IconRail, railRoutes, type RailId } from "@/components/studio/IconRail";
 import { navigate } from "@/lib/router";
-import { useRailOpen } from "@/lib/rail";
-import { LibraryPanel, type UseCase } from "@/components/studio/LibraryPanel";
+import { LibraryPanel, LibraryStrip, type UseCase } from "@/components/studio/LibraryPanel";
 import { RunPanel, type RunTab } from "@/components/studio/RunPanel";
 import { PropertiesPanel } from "@/components/studio/PropertiesPanel";
 import { TopBar, type Mode } from "@/components/studio/TopBar";
@@ -40,6 +39,8 @@ const RAIL_PX = { closed: 48, open: 212 };
 const LIBRARY_PX = 272;
 const PROPERTIES_PX = 360;
 const LIBRARY_MIN_PX = 248;
+/** The library shrunk to a strip of icons, while the rail is open */
+const LIBRARY_STRIP_PX = 60;
 const PROPERTIES_MIN_PX = 320;
 /** A width as a share of the panes' row: the window less its 12px margins */
 const pct = (px: number, floor = 960) => Math.round((px / Math.max(floor, window.innerWidth - 24)) * 1000) / 10;
@@ -85,17 +86,28 @@ function Studio({ spec }: { spec: Spec }) {
   const [chat, setChat] = useState<Message[]>([]);
   const [useCase, setUseCase] = useState<UseCase>(() => ({ title: spec.title, goal: typeof spec.values.goal === "string" ? spec.values.goal : "", owner: spec.owner }));
   const narrow = useMedia(NARROW);
-  /** The navigation rail: closed (icons) until you open it, so the canvas keeps its room */
-  const [railOpen, toggleRail] = useRailOpen(false);
+  // One of the two menus beside the canvas is open at a time: the rail with names and the library as a strip of icons
+  // (as it opens), or the whole library with the rail as icons. Opening the library closes the rail; the rail's toggle
+  // still works until the library opens or shrinks again
+  // Until a subject area is picked the strip has no blocks to show, so the whole library opens to pick one
+  const [libraryFull, setLibraryFull] = useState(() => !spec.subjectsPicked);
+  const [railPick, setRailPick] = useState<boolean | null>(null);
+  const railOpen = railPick ?? !libraryFull;
+  const toggleRail = () => setRailPick(!railOpen);
+  const openLibrary = (full: boolean) => {
+    setLibraryFull(full);
+    setRailPick(null);
+  };
+  const libraryW = libraryFull ? LIBRARY_PX : LIBRARY_STRIP_PX;
   const railW = railOpen ? RAIL_PX.open : RAIL_PX.closed;
   // Narrow, the library keeps its real width (up to 45%) rather than a share of a wider screen. The left panel holds
   // the rail too, so it's wider while the rail is open
   const sizes = useMemo(() => ({
-    library: Math.min(45, pct(railW + LIBRARY_PX, narrow ? 0 : 960)),
+    library: Math.min(45, pct(railW + libraryW, narrow ? 0 : 960)),
     properties: pct(PROPERTIES_PX),
-    libraryMin: Math.min(40, pct(railW + LIBRARY_MIN_PX, narrow ? 0 : 960)),
+    libraryMin: Math.min(40, pct(railW + (libraryFull ? LIBRARY_MIN_PX : LIBRARY_STRIP_PX), narrow ? 0 : 960)),
     propertiesMin: pct(PROPERTIES_MIN_PX),
-  }), [narrow, railW]);
+  }), [narrow, railW, libraryW, libraryFull]);
   /** The properties panel's last width, so it opens again at the width it was dragged to */
   const propertiesSize = useRef(sizes.properties);
   const flow = useFlow(spec.graph);
@@ -170,13 +182,16 @@ function Studio({ spec }: { spec: Spec }) {
     const field = ":is(input, textarea, [role=combobox]):not([disabled])";
     if (fix.startsWith("spec:")) {
       flow.select(null);
+      openLibrary(true);
       setRail("flow");
       const key = fix.slice(5);
       focusWhenReady([`${field}[data-field="${key}"]`, `[data-field="${key}"] ${field}`, `[data-field] ${field}`]);
     } else if (fix === "blocks") {
+      openLibrary(true);
       setRail("blocks");
       focusWhenReady(['input[aria-label="Search blocks"]']);
     } else if (fix === "subjects") {
+      openLibrary(true);
       setRail("blocks");
       setSpec((s) => ({ ...s, subjectsPicked: false }));
       focusWhenReady([".subject[data-selected] .subject__main", ".subject__main"]);
@@ -393,10 +408,12 @@ function Studio({ spec }: { spec: Spec }) {
       >
         {/* A new id when the rail opens or closes (the canvas too), so the left panel takes its new width from the canvas; the React key stays, so the
             library keeps its state */}
-        <ResizablePanel key="library" id={railOpen ? "library-rail-open" : "library"} defaultSize={sizes.library} minSize={sizes.libraryMin} maxSize={45}>
+        <ResizablePanel key="library" id={`library${railOpen ? "-rail-open" : ""}${libraryFull ? "" : "-strip"}`} defaultSize={sizes.library} minSize={sizes.libraryMin} maxSize={45}>
           <aside className="surface dock" aria-label="Library">
             <IconRail active={railActive} onChange={onRail} expanded={railOpen} onToggle={toggleRail} />
+            {libraryFull ? (
             <LibraryPanel
+              onCollapse={() => openLibrary(false)}
               flow={flow}
               onAdd={(type) => flow.addAfter(type, flow.selected)}
               useCase={useCase}
@@ -407,12 +424,15 @@ function Studio({ spec }: { spec: Spec }) {
               spec={spec}
               onSpec={setSpec}
             />
+            ) : (
+              <LibraryStrip spec={spec} onAdd={(type) => flow.addAfter(type, flow.selected)} onExpand={() => openLibrary(true)} />
+            )}
           </aside>
         </ResizablePanel>
         <ResizableHandle aria-label="Resize the library" />
         {/* A new id whenever the properties panel opens or closes: the canvas then takes the space that's left,
             and the library keeps its width. The React key stays, so the canvas keeps its view. */}
-        <ResizablePanel key="canvas" id={`${right && !narrow ? "canvas-narrow" : "canvas-wide"}${railOpen ? "-rail" : ""}`} minSize={25}>
+        <ResizablePanel key="canvas" id={`${right && !narrow ? "canvas-narrow" : "canvas-wide"}${railOpen ? "-rail" : ""}${libraryFull ? "" : "-strip"}`} minSize={25}>
           {/* The canvas, and the run panel under it once a test run starts. As on the row, the canvas's pane gets a
               new id when the run panel opens or closes, and keeps its React key, so the canvas keeps its view. */}
           <ResizablePanelGroup direction="vertical" className="studio__stack">

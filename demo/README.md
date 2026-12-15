@@ -26,7 +26,7 @@ make ui DATA_DIR=data/out     # open http://127.0.0.1:8765
   accuracy, latency, CPU, memory and cost per method, and how each one fails.
 - **AI metrics** shows the chat's latency, cache hit rate, model calls, tokens, cost, and
   refused and ungrounded answers.
-- **Ask PromoPe** (business) and **Inspect PromoPe** (how it is built) is a chat with
+- **Ask ShelfGuard** (business) and **Inspect ShelfGuard** (how it is built) is a chat with
   suggested questions, charts, tables, the tools each answer called, and citations.
   Inspect can change a rule (`set data_quality.gate true`). Tick **model** to plan with the
   model from `.env`; without it, a keyword planner answers with zero model calls.

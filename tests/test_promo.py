@@ -1,4 +1,4 @@
-"""Rules file, data-quality gate, and the PromoPe tools."""
+"""Rules file, data-quality gate, and the assistant's tools."""
 
 from __future__ import annotations
 

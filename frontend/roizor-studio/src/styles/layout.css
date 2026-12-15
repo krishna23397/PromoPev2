@@ -350,6 +350,17 @@ h1, h2, h3, h4 { margin: 0; }
   cursor: crosshair;
 }
 .flow-node__out:hover, .flow-node[data-selected] .flow-node__out { border-color: var(--page-edge-active); }
+/* A step's actions (edit, duplicate, delete): a small bar over its top-right corner, shown on hover, on the selected
+   step and on keyboard focus. The 4px of clear padding under it keeps the hover alive on the way up to it */
+.flow-node__actions {
+  position: absolute; right: 0; bottom: 100%; z-index: 2; display: flex; gap: 2px; padding: 2px; margin-bottom: 4px;
+  border-radius: 10px; border: 1px solid var(--page-line); background: var(--page-surface); box-shadow: var(--card-lift);
+  opacity: 0; pointer-events: none; transition: opacity 120ms;
+}
+.flow-node__actions::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 6px; }
+.flow-node:hover .flow-node__actions, .flow-node[data-selected] .flow-node__actions, .flow-node__actions:focus-within { opacity: 1; pointer-events: auto; }
+.flow-node:hover { z-index: 2; }
+.flow-viewport:is([data-wiring], [data-panning]) .flow-node__actions { opacity: 0; pointer-events: none; }
 /* The input port: a dot on the card's left edge (drop a connection anywhere on the card) */
 .flow-node__in {
   position: absolute; left: -6px; width: 12px; height: 12px; margin-top: -6px; box-sizing: border-box;
@@ -479,6 +490,20 @@ h1, h2, h3, h4 { margin: 0; }
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
   font-family: var(--aui-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 11.5px; color: var(--page-muted);
 }
+/* A compact step (the canvas's default look, like a Flowise node): the icon, the name on one line and, under it, the
+   status or the kind. 64px tall, so the connectors meet it on the icon's centre line (COMPACT.anchor = 32). Its kind,
+   task and settings are in the name's tooltip, and all of it in the step panel */
+.step--compact .ui-crd__card { padding: 8px 12px; gap: 0; }
+/* As wide as its name needs, from 240px to 320px (the columns are 376px apart, so a 56px gutter is left); a longer
+   name wraps onto a second line and the node grows taller, so a name never runs past the node's edge */
+.flow-node[data-compact] { width: max-content; min-width: 240px; max-width: 320px; }
+.step--compact .ui-crd__head { align-items: center; padding-top: 0; min-height: 40px; gap: 10px; }
+.step--compact .ui-crd__icon { margin-top: 0; }
+.step--compact .ui-crd__title > button { min-width: 0; }
+.step--compact .ui-crd__desc { display: flex; align-items: center; height: 20px; font-size: 12px; }
+.step--compact .ui-crd__desc > .ui-bdg { max-width: 100%; }
+.step--compact:is([data-off], [data-run="skipped"]) .ui-crd__titles { opacity: 1; }
+.step--compact:is([data-off], [data-run="skipped"]) :is(.ui-crd__icon, .ui-crd__title) { opacity: 0.55; }
 .stage__head { display: flex; align-items: center; gap: 8px; height: 28px; }
 .stage__title { margin: 0; font-size: 14px; font-weight: 600; color: var(--page-ink); flex: 1; }
 
@@ -1141,3 +1166,19 @@ h1, h2, h3, h4 { margin: 0; }
 }
 .actions__more:hover { text-decoration: underline; }
 .actions__more:focus-visible { outline: 2px solid var(--page-focus); outline-offset: 2px; border-radius: 2px; }
+
+/* The library's tabs, with the button that shrinks it to its strip of icons */
+.library-tabs { display: flex; align-items: center; gap: 4px; }
+.library-tabs > :first-child { flex: 1; min-width: 0; }
+/* The library as a strip of icons (while the rail is open): each block of the subject area, named on hover; drag one
+   onto the canvas or click it to add it. A line parts the groups */
+.library-strip__head { display: grid; justify-items: center; padding: 10px 0 6px; }
+.library-strip__group { list-style: none; margin: 0; padding: 6px 0; display: grid; justify-items: center; gap: 4px; }
+.library-strip__group + .library-strip__group { border-top: 1px solid var(--page-line); }
+.library-strip__item {
+  all: unset; box-sizing: border-box; display: grid; place-items: center; width: 40px; height: 40px;
+  border-radius: 10px; cursor: grab;
+}
+.library-strip__item:hover { background: var(--brand-fill); }
+.library-strip__item:active { cursor: grabbing; }
+.library-strip__item:focus-visible { outline: 2px solid var(--page-focus); outline-offset: 1px; }

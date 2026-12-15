@@ -8,7 +8,7 @@
  * the canvas to place it.
  */
 import { useRef, useState, type DragEvent, type ReactNode } from "react";
-import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ArrowRightIcon, GripIcon, PlusIcon, SearchIcon, TableIcon, XIcon } from "@/lib/icons";
+import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ArrowRightIcon, GripIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, TableIcon, XIcon } from "@/lib/icons";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -414,7 +414,51 @@ function TableItem({ table }: { table: string }) {
   );
 }
 
-export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, section, onSection, spec, onSpec }: {
+/**
+ * The library shrunk to a strip of icons, while the rail is the menu in use: each block of the subject area, named on
+ * hover. Drag one onto the canvas, or click it to add it after the selected step. The top button opens the library.
+ */
+export function LibraryStrip({ onAdd, onExpand, spec }: { onAdd: (type: string) => void; onExpand: () => void; spec: Spec }) {
+  const scope = useScope();
+  const picking = !spec.subjectsPicked || !scope.subjects.length;
+  return (
+    <div className="panel library-strip" role="region" aria-label="Library">
+      <div className="library-strip__head">
+        <IconButton variant="ghost" size="sm" icon={PanelLeftOpenIcon} label={picking ? "Open the library to pick a subject area" : "Open the library"} onClick={onExpand} />
+      </div>
+      <ScrollArea className="panel__body" fade>
+        {!picking &&
+          scope.groups.map((g) => (
+            <ul key={g.id} className="library-strip__group" aria-label={g.title}>
+              {g.types.map((type) => (
+                <li key={type}>
+                  <button
+                    type="button"
+                    className="library-strip__item"
+                    title={blockTypes[type].title}
+                    aria-label={`Add ${blockTypes[type].title}`}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData(DRAG_MIME, type);
+                      e.dataTransfer.setData("text/plain", blockTypes[type].title);
+                      e.dataTransfer.effectAllowed = "copy";
+                    }}
+                    onClick={() => onAdd(type)}
+                  >
+                    <KindTile type={type} small />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ))}
+      </ScrollArea>
+    </div>
+  );
+}
+
+export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, section, onSection, spec, onSpec, onCollapse }: {
+  /** Shrinks the library to its strip of icons */
+  onCollapse?: () => void;
   flow: Flow;
   onAdd: (type: string) => void;
   useCase: UseCase;
@@ -514,19 +558,22 @@ export function LibraryPanel({ flow, onAdd, useCase, onUseCase, validated, secti
   return (
     <div className="panel" role="region" aria-label="Library" ref={panelRef}>
       <div className="panel__head">
-        <SegmentedControl
-          aria-label="Library"
-          kind="tabs"
-          size="sm"
-          fullWidth
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: "blocks", label: "Blocks" },
-            { value: "data", label: "Data" },
-            { value: "outline", label: "Outline" },
-          ]}
-        />
+        <div className="library-tabs">
+          <SegmentedControl
+            aria-label="Library"
+            kind="tabs"
+            size="sm"
+            fullWidth
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: "blocks", label: "Blocks" },
+              { value: "data", label: "Data" },
+              { value: "outline", label: "Outline" },
+            ]}
+          />
+          {onCollapse && <IconButton variant="ghost" size="sm" icon={PanelLeftCloseIcon} label="Shrink the library to icons" onClick={onCollapse} />}
+        </div>
         {tab !== "outline" && picking && tab === "blocks" && areaSelect}
         {tab !== "outline" && !picking && (
           /* Where the blocks and tables come from, on one line: back changes the subject area */

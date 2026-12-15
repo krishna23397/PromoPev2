@@ -8,7 +8,7 @@
  *           + / − zoom · ⇧1 fits the flow · Alt + arrows nudge the selected step (Alt ⇧: 50px)
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowRightIcon, LayoutTemplateIcon, XIcon } from "@/lib/icons";
+import { ArrowRightIcon, CopyIcon, LayoutTemplateIcon, PencilIcon, TrashIcon, XIcon } from "@/lib/icons";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { StageHeader, StepNode, type RunState } from "./StepNode";
 import { DRAG_MIME, kindLabel } from "@/lib/flow";
 import { AddButton, CanvasToolbar, ShortcutsButton, type Tool } from "./CanvasToolbar";
-import { ANCHOR_Y, CARD_TOP, COL_W, NODE_W, defOf, isStep, needsOf, snap, stageIndexOf, summaryOf, unsetOf, type FlowEdge, type FlowNode, type Graph } from "@/lib/flow";
+import { CARD_TOP, COL_W, COMPACT, DETAILED, defOf, toSaved, toView, type Geometry, isStep, needsOf, snap, stageIndexOf, summaryOf, unsetOf, type FlowEdge, type FlowNode, type Graph } from "@/lib/flow";
 import { blockTypes } from "@/data/studio-mock";
 import { useScope } from "@/lib/intake";
 import { areaOf, kindOf, kinds, templates, type Template } from "@/data/taxonomy";
@@ -74,8 +74,8 @@ function ortho(pts: Pt[]): EdgeGeo {
 }
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
-/** The gap between two columns of cards: connectors run along the middle of it */
-const GUTTER = COL_W - NODE_W;
+/** Each step's width, and where the connectors meet its sides */
+type Sizer = { w: (n: FlowNode) => number; a: (n: FlowNode) => number };
 
 /** Whether a straight, level or upright segment runs through a card (with a little room around it) */
 const crosses = (a: Pt, b: Pt, r: Box) => {
@@ -91,13 +91,16 @@ const clear = (pts: Pt[], boxes: Box[]) => pts.slice(1).every((p, i) => boxes.ev
  * column; an elbow down the gutter after the step, or the one before the target; over the top of the cards between;
  * a straight drop to the step below; and, when a card is in the way, out of the side and down the gutter.
  */
-function edgeGeo(s: FlowNode, t: FlowNode, nodes: FlowNode[], heights: Record<string, number>): EdgeGeo {
+function edgeGeo(s: FlowNode, t: FlowNode, nodes: FlowNode[], heights: Record<string, number>, size: Sizer): EdgeGeo {
+  const { w, a } = size;
+  // GUTTER is the gap after the step, between its column and the next: connectors run along the middle of it
+  const GUTTER = Math.max(24, COL_W - w(s));
   const h = (n: FlowNode) => heights[n.id] ?? 120;
-  const boxes: Box[] = nodes.filter((n) => n.id !== s.id && n.id !== t.id).map((n) => ({ x0: n.x, y0: n.y + CARD_TOP - 22, x1: n.x + NODE_W, y1: n.y + h(n) }));
-  const sx = s.x + NODE_W, sy = s.y + ANCHOR_Y, ex = t.x, ey = t.y + ANCHOR_Y;
+  const boxes: Box[] = nodes.filter((n) => n.id !== s.id && n.id !== t.id).map((n) => ({ x0: n.x, y0: n.y + CARD_TOP - 22, x1: n.x + w(n), y1: n.y + h(n) }));
+  const sx = s.x + w(s), sy = s.y + a(s), ex = t.x, ey = t.y + a(t);
 
   // Further right: side to side
-  if (t.x - s.x >= NODE_W / 2) {
+  if (t.x - s.x >= w(s) / 2) {
     const dx = ex - sx;
     if (dx <= GUTTER + 1 && Math.abs(ey - sy) <= 80) {
       const d = Math.max(40, dx / 2);
@@ -120,14 +123,14 @@ function edgeGeo(s: FlowNode, t: FlowNode, nodes: FlowNode[], heights: Record<st
   }
 
   // Same column, below: bottom to top, unless a card is in the way
-  if (Math.abs(t.x - s.x) < NODE_W / 2 && t.y + CARD_TOP > s.y + h(s)) {
-    const bx = s.x + NODE_W / 2, by = s.y + h(s), tx = t.x + NODE_W / 2, ty = t.y + CARD_TOP;
+  if (Math.abs(t.x - s.x) < w(s) / 2 && t.y + CARD_TOP > s.y + h(s)) {
+    const bx = s.x + w(s) / 2, by = s.y + h(s), tx = t.x + w(t) / 2, ty = t.y + CARD_TOP;
     if (clear([[bx, by], [bx, ty]], boxes) || Math.abs(bx - tx) > 1) {
       const d = Math.max(16, (ty - by) / 2);
       return cubic([bx, by], [bx, by + d], [tx, ty - d], [tx, ty]);
     }
-    const g = Math.max(sx, t.x + NODE_W) + GUTTER / 2;
-    return ortho([[sx, sy], [g, sy], [g, ey], [t.x + NODE_W, ey]]);
+    const g = Math.max(sx, t.x + w(t)) + GUTTER / 2;
+    return ortho([[sx, sy], [g, sy], [g, ey], [t.x + w(t), ey]]);
   }
 
   // Back to the left, or up the same column: out of the right side, over the cards, and into the left side
@@ -156,8 +159,46 @@ export type CanvasProps = {
   onTemplate?: (t: Template) => void;
 };
 
+const COMPACT_KEY = "studio.compactSteps";
+
+/**
+ * The flow as the canvas draws it. In the compact look the rows are drawn closer together, so positions are turned
+ * into screen rows on the way in, and every move, drop, nudge or undo point is turned back on the way out: the saved
+ * flow never changes because of the look.
+ */
+function inView(f: Flow, g: Geometry): Flow {
+  if (g.k === 1) return f;
+  const save = (b: Graph): Graph => ({ ...b, nodes: b.nodes.map((n) => ({ ...n, y: toSaved(g, n.y) })) });
+  return {
+    ...f,
+    graph: { ...f.graph, nodes: f.graph.nodes.map((n) => ({ ...n, y: toView(g, n.y) })) },
+    addAt: (type, x, y, config) => f.addAt(type, x, toSaved(g, y), config),
+    moveLive: (id, x, y) => f.moveLive(id, x, toSaved(g, y)),
+    nudge: (id, dx, dy) => f.nudge(id, dx, dy / g.k),
+    checkpoint: (before) => f.checkpoint(save(before)),
+    replace: (next) => f.replace(save(next)),
+  };
+}
+
 /** The canvas: summary chips on top, the flow, the minimap and the toolbar floating over it */
-export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, onValidate, onSimulate, simulating, onTemplate }: CanvasProps) {
+export function Canvas({ flow: saved, run = {}, runMs = {}, checks = null, simulated, onValidate, onSimulate, simulating, onTemplate }: CanvasProps) {
+  /** Small Flowise-style nodes (the default), or the detailed cards; the browser remembers the choice */
+  const [compact, setCompact] = useState(() => {
+    try {
+      return localStorage.getItem(COMPACT_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const geo = compact ? COMPACT : DETAILED;
+  const { w: NODE_W, anchor: ANCHOR_Y } = geo;
+  const flow = useMemo(() => inView(saved, geo), [saved, geo]);
+  /** Detailed cards share one size; a compact node has its own width, and connectors meet it halfway down */
+  const dims: Sizer = compact
+    ? { w: (n) => widths[n.id] ?? NODE_W, a: (n) => (heights[n.id] ?? ANCHOR_Y * 2) / 2 }
+    : { w: () => NODE_W, a: () => ANCHOR_Y };
+  const dimsRef = useRef(dims);
+  dimsRef.current = dims;
   const { graph, selected } = flow;
   const { stages: stageNames, needed: specNeeded, kind: scopeKind } = useScope();
   const kindChanges = scopeKind.changesSystem;
@@ -169,6 +210,8 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
   flowRef.current = flow;
 
   const [heights, setHeights] = useState<Record<string, number>>({});
+  /** Measured widths: a compact node is as wide as its name needs (240–320px) */
+  const [widths, setWidths] = useState<Record<string, number>>({});
   const [dropping, setDropping] = useState(false);
   const [panning, setPanning] = useState(false);
   const [spaceDown, setSpaceDown] = useState(false);
@@ -214,7 +257,7 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
     const nodes = flowRef.current.graph.nodes;
     if (!el || !nodes.length) return;
     const minX = Math.min(...nodes.map((n) => n.x));
-    const maxX = Math.max(...nodes.map((n) => n.x + NODE_W));
+    const maxX = Math.max(...nodes.map((n) => n.x + dimsRef.current.w(n)));
     const minY = Math.min(0, ...nodes.map((n) => n.y));
     const maxY = Math.max(...nodes.map((n) => n.y + (heights[n.id] ?? 140)));
     const pad = 32;
@@ -259,11 +302,11 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
     if (!el || !n) return;
     const v = viewRef.current;
     const h = heights[n.id] ?? 140;
-    const left = n.x * v.z + v.x, top = n.y * v.z + v.y, right = left + NODE_W * v.z, bottom = top + h * v.z;
+    const left = n.x * v.z + v.x, top = n.y * v.z + v.y, right = left + dims.w(n) * v.z, bottom = top + h * v.z;
     const margin = 24;
     if (left >= margin && top >= 48 && right <= el.clientWidth - margin && bottom <= el.clientHeight - 64) return;
     setGlide(true);
-    setView({ ...v, x: el.clientWidth / 2 - (n.x + NODE_W / 2) * v.z, y: el.clientHeight / 2 - (n.y + h / 2) * v.z });
+    setView({ ...v, x: el.clientWidth / 2 - (n.x + dims.w(n) / 2) * v.z, y: el.clientHeight / 2 - (n.y + h / 2) * v.z });
     const t = window.setTimeout(() => setGlide(false), 320);
     return () => window.clearTimeout(t);
     // Only when the selection changes – not while a step is dragged or the view moves
@@ -300,16 +343,18 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
     () =>
       typeof ResizeObserver === "undefined"
         ? null
-        : new ResizeObserver((entries) =>
-            setHeights((h) => {
-              const next = { ...h };
+        : new ResizeObserver((entries) => {
+            const read = (key: "offsetHeight" | "offsetWidth") => (old: Record<string, number>) => {
+              const next = { ...old };
               for (const e of entries) {
                 const id = (e.target as HTMLElement).dataset.nodeId;
-                if (id) next[id] = (e.target as HTMLElement).offsetHeight;
+                if (id) next[id] = (e.target as HTMLElement)[key];
               }
               return next;
-            }),
-          ),
+            };
+            setHeights(read("offsetHeight"));
+            setWidths(read("offsetWidth"));
+          }),
     [],
   );
   useEffect(() => () => observer?.disconnect(), [observer]);
@@ -530,14 +575,14 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
     const s = byId.get(edge.from);
     const t = byId.get(edge.to);
     if (!s || !t) return [];
-    return [{ edge, geo: edgeGeo(s, t, graph.nodes, heights), active: edgeSel === edge.id || selected === s.id || selected === t.id, from: s, to: t }];
+    return [{ edge, geo: edgeGeo(s, t, graph.nodes, heights, dims), active: edgeSel === edge.id || selected === s.id || selected === t.id, from: s, to: t }];
   });
   // Which side ports a line actually meets: a connector to the step below leaves the card's bottom and enters the
   // next one's top, so those cards' side dots stay hidden (the out dot shows on hover, as the handle to drag)
   // Steps nothing leads into yet (the trigger aside) get a short dashed stub at their input, until they're connected
   const unlinked = graph.nodes.filter((n) => defOf(n).kind !== "trigger" && !graph.edges.some((e) => e.to === n.id));
   const linkedIn = new Set([...edges.filter(({ geo, to }) => geo.end[0] === to.x).map(({ to }) => to.id), ...unlinked.map((n) => n.id)]);
-  const linkedOut = new Set(edges.filter(({ geo, from }) => geo.start[0] === from.x + NODE_W).map(({ from }) => from.id));
+  const linkedOut = new Set(edges.filter(({ geo, from }) => geo.start[0] === from.x + dims.w(from)).map(({ from }) => from.id));
   const cls = (edge: FlowEdge, active: boolean) =>
     ["flow-edge", edge.port === "fail" && "flow-edge--fail", active && "flow-edge--active"].filter(Boolean).join(" ");
   const picked = edges.find((x) => x.edge.id === edgeSel);
@@ -547,7 +592,10 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
   const approvals = steps.filter((n) => defOf(n).kind === "approval").length;
 
   /** Steps that lead nowhere yet get a + under them */
-  const leaves = graph.nodes.filter((n) => defOf(n).kind !== "exception" && !graph.edges.some((e) => e.from === n.id));
+  // A step nothing follows gets a + under it, unless the next step down its column is too close for one: then the +
+  // would sit on that step (the toolbar's + still adds after it)
+  const roomBelow = (n: FlowNode) => !graph.nodes.some((m) => m.id !== n.id && Math.abs(m.x - n.x) < COL_W / 2 && m.y > n.y && m.y < n.y + (heights[n.id] ?? 120) + 64);
+  const leaves = graph.nodes.filter((n) => defOf(n).kind !== "exception" && !graph.edges.some((e) => e.from === n.id) && roomBelow(n));
 
   return (
     <div className="flow-canvas">
@@ -596,12 +644,12 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
               </g>
             ))}
             {unlinked.map((n) => (
-              <path key={`stub-${n.id}`} className="flow-edge flow-edge--stub" d={`M ${n.x - 36} ${n.y + ANCHOR_Y} H ${n.x}`} />
+              <path key={`stub-${n.id}`} className="flow-edge flow-edge--stub" d={`M ${n.x - 36} ${n.y + dims.a(n)} H ${n.x}`} />
             ))}
             {wireFrom && wire && (
               <path
                 className="flow-edge flow-edge--wire"
-                d={`M ${wireFrom.x + NODE_W} ${wireFrom.y + ANCHOR_Y} C ${wireFrom.x + NODE_W + 60} ${wireFrom.y + ANCHOR_Y}, ${wire.x - 60} ${wire.y}, ${wire.x} ${wire.y}`}
+                d={`M ${wireFrom.x + dims.w(wireFrom)} ${wireFrom.y + dims.a(wireFrom)} C ${wireFrom.x + dims.w(wireFrom) + 60} ${wireFrom.y + dims.a(wireFrom)}, ${wire.x - 60} ${wire.y}, ${wire.x} ${wire.y}`}
               />
             )}
           </svg>
@@ -639,7 +687,8 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
                 className="flow-node"
                 data-selected={selected === node.id || undefined}
                 data-run={run[node.id]}
-                style={{ transform: `translate(${node.x}px, ${node.y}px)`, width: NODE_W }}
+                style={{ transform: `translate(${node.x}px, ${node.y}px)`, width: compact ? undefined : NODE_W }}
+                data-compact={compact || undefined}
                 onPointerDown={onNodeDown(node)}
               >
                 <StepNode
@@ -653,18 +702,34 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
                   selected={selected === node.id}
                   run={run[node.id]}
                   runMs={runMs[node.id]}
+                  compact={compact}
                   onSelect={() => {
                     pickedHere.current = flow.selected !== node.id;
                     flow.select(node.id);
                   }}
                 />
-                <span className="flow-node__in" data-linked={linkedIn.has(node.id) || undefined} style={{ top: ANCHOR_Y }} aria-hidden />
+                {/* Shown on hover, on the selected step and on keyboard focus: open its settings, copy it, delete it */}
+                <div className="flow-node__actions" data-no-drag role="toolbar" aria-label={`“${node.title}” actions`} onPointerDown={(e) => e.stopPropagation()}>
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    icon={PencilIcon}
+                    label="Edit: open its settings"
+                    onClick={() => {
+                      pickedHere.current = flow.selected !== node.id;
+                      flow.select(node.id);
+                    }}
+                  />
+                  <IconButton variant="ghost" size="sm" icon={CopyIcon} label="Duplicate" onClick={() => flow.duplicate(node.id)} />
+                  <IconButton variant="ghost" size="sm" icon={TrashIcon} label="Delete (⌘Z brings it back)" onClick={() => flow.remove(node.id)} />
+                </div>
+                <span className="flow-node__in" data-linked={linkedIn.has(node.id) || undefined} style={{ top: dims.a(node) }} aria-hidden />
                 <button
                   type="button"
                   className="flow-node__out"
                   data-linked={linkedOut.has(node.id) || undefined}
                   data-no-drag
-                  style={{ top: ANCHOR_Y }}
+                  style={{ top: dims.a(node) }}
                   aria-label={`Drag to connect “${node.title}” (${kindLabel[defOf(node).kind]}) to another step`}
                   onPointerDown={onPortDown(node)}
                 />
@@ -677,7 +742,7 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
               key={node.id}
               className="flow-add"
               // Stays the same size on screen at any zoom, so it's always easy to hit
-              style={{ transform: `translate(${node.x + NODE_W / 2}px, ${node.y + (heights[node.id] ?? 120)}px) scale(${1 / view.z}) translateX(-50%)` }}
+              style={{ transform: `translate(${node.x + dims.w(node) / 2}px, ${node.y + (heights[node.id] ?? 120)}px) scale(${1 / view.z}) translateX(-50%)` }}
             >
               <span className="flow-add__stub" aria-hidden />
               <AddButton
@@ -749,6 +814,7 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
         <Minimap
           nodes={graph.nodes}
           heights={heights}
+          nodeW={dims.w}
           selected={selected}
           view={view}
           size={size}
@@ -771,6 +837,17 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
         onZoom={(z) => zoomAt(z)}
         minimap={minimap}
         onMinimap={setMinimap}
+        compact={compact}
+        onCompact={(on) => {
+          setCompact(on);
+          try {
+            localStorage.setItem(COMPACT_KEY, on ? "1" : "0");
+          } catch {
+            /* private mode: it just isn't remembered */
+          }
+          // Once the nodes are measured in their new size, show the whole flow
+          window.setTimeout(() => fitRef.current(), 80);
+        }}
         adding={picker === "toolbar"}
         onAdding={(open) => setPicker(open ? "toolbar" : null)}
         onAdd={(type) => {
@@ -787,8 +864,9 @@ export function Canvas({ flow, run = {}, runMs = {}, checks = null, simulated, o
 }
 
 /** A small overview of the whole flow in the corner, with the part in view outlined. Click or drag to move there */
-function Minimap({ nodes, heights, selected, view, size, onCenter }: {
+function Minimap({ nodes, heights, nodeW, selected, view, size, onCenter }: {
   nodes: FlowNode[];
+  nodeW: (n: FlowNode) => number;
   heights: Record<string, number>;
   selected: string | null;
   view: View;
@@ -798,7 +876,7 @@ function Minimap({ nodes, heights, selected, view, size, onCenter }: {
   const W = 168, H = 104, PAD = 40;
   const minX = Math.min(...nodes.map((n) => n.x)) - PAD;
   const minY = Math.min(0, ...nodes.map((n) => n.y)) - PAD;
-  const maxX = Math.max(...nodes.map((n) => n.x + NODE_W)) + PAD;
+  const maxX = Math.max(...nodes.map((n) => n.x + nodeW(n))) + PAD;
   const maxY = Math.max(...nodes.map((n) => n.y + (heights[n.id] ?? 120))) + PAD;
   const k = Math.min(W / (maxX - minX), H / (maxY - minY));
   const vis = { x: -view.x / view.z, y: -view.y / view.z, w: size.w / view.z, h: size.h / view.z };
@@ -829,7 +907,7 @@ function Minimap({ nodes, heights, selected, view, size, onCenter }: {
             key={n.id}
             x={(n.x - minX) * k}
             y={(n.y + CARD_TOP - minY) * k}
-            width={NODE_W * k}
+            width={nodeW(n) * k}
             height={((heights[n.id] ?? 120) - CARD_TOP) * k}
             rx={2}
             className={n.id === selected ? "flow-minimap__node flow-minimap__node--selected" : "flow-minimap__node"}

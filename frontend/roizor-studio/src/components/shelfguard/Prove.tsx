@@ -19,8 +19,9 @@ import { Icon } from "@/components/studio/Icon";
 import { ChartColumnIcon, ClockIcon, CpuIcon, FlaskIcon, GaugeIcon, MicroscopeIcon, PlayIcon, ScanSearchIcon, ShieldCheckIcon, WorkflowIcon } from "@/lib/icons";
 import { openPipelineInStudio } from "@/lib/pipeline";
 import { navigate } from "@/lib/router";
-import { STEPS, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type Connectors, type Job, type Metrics, type ModelLabels, type Overview, type RunConfig, type Score } from "@/lib/shelfguard";
-import { AlreadyDone, BarChart, DataTable, ErrorBox, Kpi, Loading, Section, StatusIcon } from "./parts";
+import { STEPS, higher, lower, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type Connectors, type Job, type Metrics, type ModelLabels, type Overview, type RunConfig, type Score } from "@/lib/shelfguard";
+import { AlreadyDone, BarChart, DataTable, ErrorBox, Kpi, Section, StatusIcon } from "./parts";
+import { MetricsSkeleton, ResearchSkeleton, RunSkeleton } from "./Skeleton";
 
 type ConfigResponse = { defaults: RunConfig; current: RunConfig; model_provider: string; models?: ModelLabels; data_dir: string; demo_data: string };
 
@@ -43,7 +44,7 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
     if (cfg.data && !form) setForm({ ...cfg.data.defaults, ...(cfg.data.current?.source ? cfg.data.current : {}) });
   }, [cfg.data, form]);
   if (cfg.error) return <ErrorBox error={cfg.error} />;
-  if (!cfg.data || !form) return <Loading what="Reading the settings" />;
+  if (!cfg.data || !form) return <RunSkeleton />;
   const provider = cfg.data.model_provider;
   const busy = running(job);
   const set = <K extends keyof RunConfig>(k: K, v: RunConfig[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
@@ -180,7 +181,7 @@ export function ResearchView({ overview }: { overview: Overview | null }) {
   const b = useApi<Benchmark & { recovery?: Record<string, { base_missed: number; model_recovered: number; model_calls: number }>; judge?: { ran: boolean; [k: string]: unknown } }>("/api/benchmark");
   const misses = useApi<{ score: Score | null; misses: { deduction_id: string; expected: Record<string, unknown>; got: Record<string, unknown> }[] }>("/api/misses");
   if (b.error) return <ErrorBox error={b.error} />;
-  if (!b.data) return <Loading what="Reading research/benchmark.json" />;
+  if (!b.data) return <ResearchSkeleton />;
   const methods = b.data.methods ?? [];
   if (!methods.length) return <ErrorBox error="No benchmark yet. Run: python -m research.benchmark --data-dir data/out" />;
   const ran = methods.filter((m) => m.ran);
@@ -192,12 +193,12 @@ export function ResearchView({ overview }: { overview: Overview | null }) {
     <>
       <div className="report__stats">
         <Kpi icon={FlaskIcon} label="Best technique" value={best.replace(" (chosen)", "")} note="passes the test, most accurate, then cheapest" />
-        <Kpi icon={ShieldCheckIcon} label="Its match accuracy" value={pct(bestRow?.match_accuracy)} note={`finding ${pct(bestRow?.finding_accuracy)} · ${bestRow?.valid_filed ?? 0} earned lines filed`} />
+        <Kpi icon={ShieldCheckIcon} label="Its match accuracy" value={pct(bestRow?.match_accuracy)} level={higher(bestRow?.match_accuracy, 0.9, 0.9)} criterion="the test needs 90% or more" note={`finding ${pct(bestRow?.finding_accuracy)} · ${bestRow?.valid_filed ?? 0} earned lines filed`} />
         <Kpi icon={ClockIcon} label="Time for every line" value={`${bestRow?.wall_s?.toFixed(3) ?? "–"} s`} note={`${bestRow?.ms_per_line ?? "–"} ms a line · ${b.data.deductions ?? ""} lines`} />
         <Kpi icon={CpuIcon} label="Cost" value={`$${(bestRow?.cost_usd ?? 0).toFixed(4)}`} note={`${bestRow?.model_calls ?? 0} model calls · ${bestRow?.cpu_s?.toFixed(3)} s CPU`} />
       </div>
 
-      <Section title="Every method on the same lines" icon={MicroscopeIcon} aside={<span className="small muted">{`${b.data.machine?.platform ?? ""} · ${b.data.machine?.cpus ?? ""} CPUs · model: ${b.data.model ?? "none configured"}`}</span>}>
+      <Section title="Matching methods compared on the same deductions" icon={MicroscopeIcon} aside={<span className="small muted">{`${b.data.machine?.platform ?? ""} · ${b.data.machine?.cpus ?? ""} CPUs · model: ${b.data.model ?? "none configured"}`}</span>}>
         <DataTable<BenchmarkMethod & Record<string, unknown>>
           label="Benchmark"
           rows={methods as (BenchmarkMethod & Record<string, unknown>)[]}
@@ -217,13 +218,13 @@ export function ResearchView({ overview }: { overview: Overview | null }) {
           ]}
         />
         <div className="sg-grid sg-grid--2">
-          <BarChart rows={ran.map((m) => ({ method: m.method.replace(" (chosen)", ""), match: Math.round((m.match_accuracy ?? 0) * 1000) / 10 }))} x="method" y="match" label="Match accuracy, %" />
+          <BarChart rows={ran.map((m) => ({ method: m.method.replace(" (chosen)", ""), match: Math.round((m.match_accuracy ?? 0) * 1000) / 10 }))} x="method" y="match" label="Deductions matched to the right deal (%)" />
           <BarChart rows={ran.map((m) => ({ method: m.method.replace(" (chosen)", ""), filed: m.valid_filed ?? 0 }))} x="method" y="filed" label="Earned lines filed (must be 0)" />
         </div>
       </Section>
 
       <div className="sg-grid sg-grid--2">
-        <Section title="How each method fails" icon={ScanSearchIcon}>
+        <Section title="Where each method goes wrong" icon={ScanSearchIcon}>
           {ran.filter((m) => Object.keys(m.failure_modes ?? {}).length).length === 0 && <p className="muted small">No misses.</p>}
           {ran
             .filter((m) => Object.keys(m.failure_modes ?? {}).length)
@@ -255,7 +256,7 @@ export function ResearchView({ overview }: { overview: Overview | null }) {
       </div>
 
       {score && (
-        <Section title="Against the answer key" icon={ShieldCheckIcon} aside={<Badge tone={score.passed ? "success" : "danger"} dot>{score.passed ? "Pass" : "Fail"}</Badge>}>
+        <Section title="Checked against the answer key" icon={ShieldCheckIcon} aside={<Badge tone={score.passed ? "success" : "danger"} dot>{score.passed ? "Pass" : "Fail"}</Badge>}>
           <div className="sg-tiles">
             <Tile v={`${pct(score.match_accuracy)}`} l={`right deal (${score.match_hits}/${score.with_agreement}), need 90%`} />
             <Tile v={`${pct(score.finding_accuracy)}`} l={`right finding on planted lines (${score.finding_hits}/${score.planted}), need 85%`} />
@@ -291,28 +292,28 @@ const Tile = ({ v, l }: { v: string; l: string }) => (
 export function MetricsView() {
   const m = useApi<Metrics>("/api/metrics");
   if (m.error) return <ErrorBox error={m.error} />;
-  if (!m.data) return <Loading what="Reading the assistant's metrics" />;
+  if (!m.data) return <MetricsSkeleton />;
   const d = m.data;
   if (!d.questions)
     return (
       <Section title="No answers yet" icon={ChartColumnIcon}>
-        <p className="small muted" style={{ margin: 0 }}>Ask PromoPe something first; every answer is measured here.</p>
-        <Button variant="primary" size="sm" onClick={() => navigate(sectionPath("ask"))} style={{ justifySelf: "start" }}>Open Ask PromoPe</Button>
+        <p className="small muted" style={{ margin: 0 }}>Ask ShelfGuard something first; every answer is measured here.</p>
+        <Button variant="primary" size="sm" onClick={() => navigate(sectionPath("ask"))} style={{ justifySelf: "start" }}>Open Ask ShelfGuard</Button>
       </Section>
     );
   return (
     <>
       <div className="report__stats">
         <Kpi icon={ChartColumnIcon} label="Answers" value={num(d.questions)} note={Object.entries(d.by_mode).map(([k, v]) => `${k} ${v}`).join(" · ")} />
-        <Kpi icon={ClockIcon} label="Latency p50 / p95" value={`${Math.round(d.latency_ms.p50)} ms`} note={`p95 ${Math.round(d.latency_ms.p95)} ms · max ${Math.round(d.latency_ms.max)} ms`} />
-        <Kpi icon={GaugeIcon} label="Cache hit rate" value={pct(d.cache_hit_rate, 0)} note="answers and tool results, keyed by data and rules version" />
+        <Kpi icon={ClockIcon} label="Latency p50 / p95" value={`${Math.round(d.latency_ms.p50)} ms`} level={lower(d.latency_ms.p50, 2000, 5000)} criterion="2 s or less on track, 5 s or less watch" note={`p95 ${Math.round(d.latency_ms.p95)} ms · max ${Math.round(d.latency_ms.max)} ms`} />
+        <Kpi icon={GaugeIcon} label="Cache hit rate" value={pct(d.cache_hit_rate, 0)} level={higher(d.cache_hit_rate, 0.5, 0.2)} criterion="50% or more on track, 20% or more watch" note="answers and tool results, keyed by data and rules version" />
         <Kpi icon={CpuIcon} label="Model cost" value={`$${d.cost_usd.toFixed(4)}`} note={`${d.model_calls} calls · ${num(d.input_tokens)} in / ${num(d.output_tokens)} out tokens`} />
       </div>
       <div className="sg-grid sg-grid--wide">
-        <Section title="Tool calls" icon={ScanSearchIcon}>
+        <Section title="What the assistant looked up" icon={ScanSearchIcon}>
           <BarChart rows={Object.entries(d.tools).sort((a, b) => b[1] - a[1]).map(([tool, calls]) => ({ tool, calls }))} x="tool" y="calls" label="Calls per tool" />
         </Section>
-        <Section title="Guardrails" icon={ShieldCheckIcon}>
+        <Section title="Safety checks" icon={ShieldCheckIcon}>
           <div className="sg-tiles">
             <Tile v={String(d.refused)} l="questions refused by the guard" />
             <Tile v={String(d.ungrounded)} l="answers with a number no tool returned (replaced)" />

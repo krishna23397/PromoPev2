@@ -17,8 +17,9 @@ import { TextField } from "@/components/ui/text-field";
 import { Icon } from "@/components/studio/Icon";
 import { CircleAlertIcon, IndianRupeeIcon, PackageIcon, ReceiptIcon, SearchIcon, StoreIcon } from "@/lib/icons";
 import { navigate } from "@/lib/router";
-import { num, sectionPath, useApi, type FlaggedVisit, type VisitsReview } from "@/lib/shelfguard";
-import { DataTable, ErrorBox, Kpi, Loading, Section } from "./parts";
+import { lower, num, sectionPath, useApi, type FlaggedVisit, type VisitsReview } from "@/lib/shelfguard";
+import { DataTable, ErrorBox, Kpi, Section } from "./parts";
+import { VisitsSkeleton } from "./Skeleton";
 
 const TONE = { error: "danger", warn: "warning", info: "neutral" } as const;
 /** The checks with a tile of their own, in the order a person reads them; the data errors share one */
@@ -44,7 +45,7 @@ export function VisitsView({ id }: { id: string | null }) {
     });
   }, [data, kind, q, errorKinds]);
   if (r.error) return <ErrorBox error={r.error} />;
-  if (!data) return <Loading what="Reading the visits and the till" />;
+  if (!data) return <VisitsSkeleton />;
   const t = data.totals;
   const errors = data.visits.filter((v) => v.problems.some((p) => errorKinds.includes(p.kind))).length;
   const pick = (k: string) => setKind(kind === k ? "" : k);
@@ -54,12 +55,12 @@ export function VisitsView({ id }: { id: string | null }) {
     <>
       <div className="report__stats">
         {TILES.map((k) => (
-          <Kpi key={k} icon={k === "oos_but_selling" ? PackageIcon : k.startsWith("price") ? IndianRupeeIcon : StoreIcon} label={label[k]?.label ?? k} value={num(label[k]?.count ?? 0)} note={label[k]?.explain} active={kind === k} onClick={() => pick(k)} />
+          <Kpi key={k} icon={k === "oos_but_selling" ? PackageIcon : k.startsWith("price") ? IndianRupeeIcon : StoreIcon} label={label[k]?.label ?? k} value={num(label[k]?.count ?? 0)} level={lower(label[k]?.count ?? 0, 0, Infinity)} criterion="none on track; any is worth a look" note={label[k]?.explain} active={kind === k} onClick={() => pick(k)} />
         ))}
-        <Kpi icon={CircleAlertIcon} label="Visits with a data error" value={num(errors)} note="Unknown shop, same id twice, a future date or an unreadable value" active={kind === ERRORS} onClick={() => pick(ERRORS)} />
+        <Kpi icon={CircleAlertIcon} label="Visits with a data error" value={num(errors)} level={lower(errors, 0, 0)} criterion="none on track; any needs fixing at the source" note="Unknown shop, same id twice, a future date or an unreadable value" active={kind === ERRORS} onClick={() => pick(ERRORS)} />
       </div>
 
-      <Section title="What the till says" icon={IndianRupeeIcon} aside={<span className="small muted">{`${num(t.visits)} visits at ${num(t.stores_visited)} shops`}</span>}>
+      <Section title="What sales data says about the visits" icon={IndianRupeeIcon} aside={<span className="small muted">{`${num(t.visits)} visits at ${num(t.stores_visited)} shops`}</span>}>
         <dl className="report__facts">
           <dt className="muted small">Price-cut weeks below list price</dt>
           <dd className="small">{`${num(t.price_cut_weeks.below_list)} of ${num(t.price_cut_weeks.below_list + t.price_cut_weeks.at_or_above_list)} (at or above list: ${num(t.price_cut_weeks.at_or_above_list)})`}</dd>
@@ -118,7 +119,7 @@ export function VisitsView({ id }: { id: string | null }) {
         )}
       </div>
 
-      <Section title="Deal products with no units in a week" icon={PackageIcon} aside={<span className="small muted">{`${num(data.stock.length)} product-weeks`}</span>}>
+      <Section title="Promoted products that sold nothing in a week" icon={PackageIcon} aside={<span className="small muted">{`${num(data.stock.length)} product-weeks`}</span>}>
         <p className="small muted" style={{ margin: 0 }}>
           Sales are per shop and product, so a week with no units is the per-product sign of a stock-out the shop's one out-of-stock box can't show. Negative units are a data error in sales_weekly.csv.
         </p>

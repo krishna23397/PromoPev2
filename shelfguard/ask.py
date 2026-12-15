@@ -1,4 +1,4 @@
-"""Ask PromoPe and Inspect PromoPe. The implementation is shelfguard/assistant/."""
+"""Ask ShelfGuard and Inspect ShelfGuard. The implementation is shelfguard/assistant/."""
 
 from __future__ import annotations
 

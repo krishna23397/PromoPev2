@@ -11,7 +11,8 @@ import { Icon } from "@/components/studio/Icon";
 import { DatabaseZapIcon, FileTextIcon, ScrollTextIcon, SearchIcon } from "@/lib/icons";
 import { navigate } from "@/lib/router";
 import { findingLabel, inr, num, sectionPath, useApi, type AgreementDetail, type AgreementSummary, type Quality } from "@/lib/shelfguard";
-import { DataTable, ErrorBox, Loading, RouteBadge } from "./parts";
+import { DataTable, ErrorBox, RouteBadge } from "./parts";
+import { SkDetail, SkList, Skeleton } from "./Skeleton";
 
 export function AgreementsView({ id }: { id: string | null }) {
   const list = useApi<AgreementSummary[]>("/api/agreements");
@@ -32,7 +33,7 @@ export function AgreementsView({ id }: { id: string | null }) {
         </div>
         <div className="sg-pane__list">
           {list.error && <ErrorBox error={list.error} />}
-          {!list.data && !list.error && <Loading />}
+          {!list.data && !list.error && <Skeleton what="Reading the agreements"><SkList n={10} /></Skeleton>}
           <ul className="sg-picks" aria-label="Agreements">
             {shown.map((a) => (
               <li key={a.agreement_id}>
@@ -79,7 +80,7 @@ function AgreementDoc({ id, focus }: { id: string; focus: string | null }) {
   const d = useApi<AgreementDetail>(`/api/agreements/${encodeURIComponent(id)}`);
   const quality = useApi<Quality>("/api/quality");
   if (d.error) return <div className="sg-detail"><ErrorBox error={d.error} /></div>;
-  if (!d.data) return <div className="sg-detail"><Loading what={`Opening ${id}`} /></div>;
+  if (!d.data) return <SkDetail what={`Opening ${id}`} />;
   const a = d.data;
   const issues = (quality.data?.issues ?? []).filter((i) => i.agreement_ids.split("|").includes(id) || i.id === id || i.id.startsWith(`${id}_amend_`));
   // What each amendment changed: its own terms, less the ids

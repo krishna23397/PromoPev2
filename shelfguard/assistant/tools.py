@@ -83,7 +83,7 @@ def _retailer_filter(ctx: Ctx, args: dict[str, Any]) -> str:
     return str(args.get("retailer_id") or "")
 
 
-# ---------------------------------------------------------------- Ask PromoPe
+# ---------------------------------------------------------------- Ask ShelfGuard
 
 
 def noncompliant_stores(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
@@ -648,7 +648,7 @@ def search(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-# ------------------------------------------------------------ Inspect PromoPe
+# ------------------------------------------------------------ Inspect ShelfGuard
 
 
 def rules_in_use(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
@@ -1035,6 +1035,86 @@ def ai_metrics(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def store_visits(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
+    """Visits per shop against the months the shop is on a deal, fewest visits first
+    (or most first with order=most). A deal-month with no visit cannot be checked."""
+    from shelfguard.assistant.data import _months
+
+    data = ctx.data
+    retailer = _retailer_filter(ctx, args)
+    most = str(args.get("order") or "").lower() in ("most", "more", "highest", "desc")
+    visits: Counter[str] = Counter()
+    visited: dict[str, set[str]] = defaultdict(set)
+    last: dict[str, str] = {}
+    reps: dict[str, set[str]] = defaultdict(set)
+    for visit in data.visits:
+        store_id = visit.store_id
+        visits[store_id] += 1
+        visited[store_id].add(visit.day.strftime("%Y-%m"))
+        day = visit.day.isoformat()
+        if day > last.get(store_id, ""):
+            last[store_id] = day
+        rep = data.visit_reps.get(visit.visit_id)
+        if rep:
+            reps[store_id].add(rep)
+    on_deal: dict[str, set[str]] = defaultdict(set)
+    for agreement in data.agreements:
+        months = {month for month in _months(agreement)}
+        for store_id in agreement.stores:
+            on_deal[store_id] |= months
+    rows = []
+    for store_id, store in data.stores.items():
+        if retailer and store.get("retailer_id") != retailer:
+            continue
+        deal_months = on_deal.get(store_id, set())
+        rows.append(
+            {
+                "store_id": store_id,
+                "retailer": data.retailer_name(store.get("retailer_id", "")),
+                "region": store.get("region", ""),
+                "visits": visits[store_id],
+                "months_visited": len(visited[store_id]),
+                "deal_months": len(deal_months),
+                "months_unvisited": len(deal_months - visited[store_id]),
+                "last_visit": last.get(store_id, ""),
+                "reps": len(reps[store_id]),
+            }
+        )
+    if most:
+        rows.sort(key=lambda row: (-row["visits"], row["store_id"]))
+    else:
+        rows.sort(
+            key=lambda row: (row["visits"], -row["months_unvisited"], row["store_id"])
+        )
+    never = sum(1 for row in rows if row["visits"] == 0)
+    gaps = sum(1 for row in rows if row["months_unvisited"])
+    shown = rows[: _top(args)]
+    scope = f" of {data.retailer_name(retailer)}" if retailer else ""
+    if shown:
+        first = shown[0]
+        lead = (
+            f"{'Most' if most else 'Fewest'} visits: {first['store_id']} ({first['retailer']}) "
+            f"with {first['visits']} visits over {first['months_visited']} months; it is on a deal "
+            f"for {first['deal_months']} months, {first['months_unvisited']} of them with no visit."
+        )
+    else:
+        lead = "No shops match."
+    text = (
+        f"{len(rows)} shops{scope}: {sum(visits[row['store_id']] for row in rows)} visits in all. "
+        f"{never} shops were never visited, and {gaps} have a deal-month with no visit, "
+        f"which the compliance check cannot judge. {lead}"
+    )
+    return _result(
+        "Store visits",
+        text,
+        shown,
+        chart={"type": "bar", "x": "store_id", "y": "visits", "label": "store visits"},
+        citations=[
+            {"source": "visits.csv", "id": row["store_id"]} for row in shown[:5]
+        ],
+    )
+
+
 def store_coverage(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
     """Every shop in stores.csv checked against every agreement's store list."""
 
@@ -1180,6 +1260,44 @@ REGISTRY: list[Tool] = [
         {"top_n": "int", "retailer_id": "optional, e.g. R03; omit for all retailers"},
         out_of_stock,
         keywords=("out of stock", "out-of-stock", "stockout", "oos"),
+    ),
+    Tool(
+        "store_visits",
+        "ask",
+        "Visits per shop against the months it is on a deal, fewest first (order=most for most first)",
+        {
+            "top_n": "int",
+            "order": "fewest (default) or most",
+            "retailer_id": "optional, e.g. R03; omit for all retailers",
+        },
+        store_visits,
+        keywords=(
+            "fewest store visits",
+            "less store visits",
+            "fewer store visits",
+            "lowest store visits",
+            "least store visits",
+            "most store visits",
+            "more store visits",
+            "fewest visits",
+            "less visits",
+            "fewer visits",
+            "lowest visits",
+            "least visits",
+            "most visits",
+            "least visited",
+            "most visited",
+            "not visited",
+            "never visited",
+            "no visits",
+            "visits per store",
+            "visits per shop",
+            "visit count",
+            "how many visits",
+            "visit frequency",
+            "under-visited",
+            "unvisited",
+        ),
     ),
     Tool(
         "retailer_compliance",

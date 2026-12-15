@@ -44,7 +44,7 @@ type RailItem = { id: RailId; icon: IconData; label: string; group: string; inSt
 
 /** ROIzor's navigation, grouped as the app groups it. `inStudio`: it opens something in this prototype */
 export const railItems: RailItem[] = [
-  { id: "playground", icon: MessageIcon, label: "Playground", group: "" },
+  { id: "playground", icon: MessageIcon, label: "Playground", group: "", inStudio: true },
   { id: "configure", icon: DatabaseIcon, label: "Configure", group: "Set up", inStudio: true },
   { id: "kpis", icon: GaugeIcon, label: "KPIs", group: "Set up", inStudio: true },
   { id: "optimization", icon: BriefcaseIcon, label: "Optimization studio", group: "Build", inStudio: true },
@@ -56,7 +56,7 @@ export const railItems: RailItem[] = [
 ];
 
 /** The rail's places that open on their own route, whatever page you're on */
-export const railRoutes: Partial<Record<RailId, string>> = { shelfguard: "/shelfguard", kpis: "/shelfguard/kpis", configure: "/shelfguard/configure" };
+export const railRoutes: Partial<Record<RailId, string>> = { playground: "/shelfguard/ask", shelfguard: "/shelfguard", kpis: "/shelfguard/kpis", configure: "/shelfguard/configure" };
 
 /** One rail item: a ghost IconButton with a Tooltip, pressed while it's open */
 export function RailButton({ icon, label, active, onClick, disabled, hint }: { icon: IconData; label: string; active?: boolean; onClick?: () => void; disabled?: boolean; hint?: string }) {
@@ -67,19 +67,19 @@ export function RailButton({ icon, label, active, onClick, disabled, hint }: { i
   );
 }
 
-/** The bell, with the unread count; the notices open in a Popover to the right (or on `side`) */
-export function Notifications({ side = "right" }: { side?: "right" | "top" }) {
+/** The bell, with the unread count; the notices open in a Popover to the right */
+function Notifications() {
   const [open, setOpen] = useState(false);
   // Dismissed notices stay gone, also after the popover closes and opens again
   const [dismissed, setDismissed] = useState<string[]>([]);
   const left = notices.filter((n) => !dismissed.includes(n.id));
   return (
     <span className="anchor">
-      <Tooltip content="Alerts" side={side} delay={300}>
+      <Tooltip content="Alerts" side="right" delay={300}>
         <IconButton variant="ghost" title="" icon={BellIcon} label={`Alerts${left.length ? `, ${left.length} new` : ""}`} aria-haspopup="dialog" aria-expanded={open} pressed={open} onClick={() => setOpen((o) => !o)} />
       </Tooltip>
       {left.length > 0 && <span className="rail__count"><Badge count={left.length} tone="danger" /></span>}
-      <Popover open={open} onClose={() => setOpen(false)} side={side} align="end" width={340} aria-label="Alerts">
+      <Popover open={open} onClose={() => setOpen(false)} side="right" align="end" width={340} aria-label="Alerts">
         <div className="notices">
           {left.length ? (
             <NotificationStack notices={left} onDismiss={(n) => setDismissed((d) => [...d, n.id])} />
@@ -93,7 +93,7 @@ export function Notifications({ side = "right" }: { side?: "right" | "top" }) {
 }
 
 /** Light or dark */
-export function ThemeToggle({ side = "right" }: { side?: "right" | "bottom" | "top" }) {
+export function ThemeToggle({ side = "right" }: { side?: "right" | "bottom" }) {
   const { theme, toggle } = useTheme();
   const label = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
   return (
@@ -103,14 +103,14 @@ export function ThemeToggle({ side = "right" }: { side?: "right" | "bottom" | "t
   );
 }
 
-/** The account: the signed-in person's Avatar, opening the ProfileMenu (Settings, Log out) to the right (or on `side`) */
-export function AccountMenu({ side = "right" }: { side?: "right" | "top" }) {
+/** The account: the signed-in person's Avatar, opening the ProfileMenu (Settings, Log out) to the right */
+export function AccountMenu() {
   const [open, setOpen] = useState(false);
   const session = useSession();
   const user = { name: session?.name ?? "Guest", email: session?.email ?? "" };
   return (
     <span className="anchor">
-      <Tooltip content={user.name} side={side} delay={300}>
+      <Tooltip content={user.name} side="right" delay={300}>
         <Button
           variant="ghost"
           size="md"
@@ -124,7 +124,7 @@ export function AccountMenu({ side = "right" }: { side?: "right" | "top" }) {
           <Avatar name={user.name} size={32} />
         </Button>
       </Tooltip>
-      <Popover open={open} onClose={() => setOpen(false)} side={side} align={side === "top" ? "start" : "end"} unstyled>
+      <Popover open={open} onClose={() => setOpen(false)} side="right" align="end" unstyled>
         <ProfileMenu
           name={user.name}
           email={user.email}

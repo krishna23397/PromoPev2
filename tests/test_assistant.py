@@ -1,4 +1,4 @@
-"""Ask PromoPe / Inspect PromoPe, the LLM matcher and the judge, on generated data.
+"""Ask ShelfGuard / Inspect ShelfGuard, the LLM matcher and the judge, on generated data.
 
 No real model is called: the planner runs on rules, and the model paths run on
 FakeModel scripts, so these tests are free and deterministic.
@@ -66,6 +66,9 @@ def ask(
         ("Shops having more out of stock", "out_of_stock"),
         ("Retailers and their top stores with less compliance", "retailer_compliance"),
         ("Which field executive has the best store visit", "field_executives"),
+        ("which stores have less store visits?", "store_visits"),
+        ("Which stores have the fewest store visits?", "store_visits"),
+        ("Most visited shops", "store_visits"),
     ],
 )
 def test_business_questions_route_without_a_model(
@@ -473,3 +476,16 @@ def test_a_dataset_without_reps_shows_the_model_no_rep_columns(
     bare = replace(data, visit_reps={}, reps={})
     assert "rep_id" not in schema_text(bare)
     assert "field_executives(" not in schema_text(bare)
+
+
+def test_store_visits_ranks_fewest_or_most(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """'Less visits' is the bottom of the ranking; 'most visited' the top."""
+    fewest = ask(promo, tmp_path, "which stores have less store visits?")["rows"]
+    most = ask(promo, tmp_path, "Most visited shops")["rows"]
+    assert [row["visits"] for row in fewest] == sorted(row["visits"] for row in fewest)
+    assert [row["visits"] for row in most] == sorted(
+        (row["visits"] for row in most), reverse=True
+    )
+    assert fewest[0]["visits"] <= most[-1]["visits"]
