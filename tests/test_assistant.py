@@ -489,3 +489,196 @@ def test_store_visits_ranks_fewest_or_most(
         (row["visits"] for row in most), reverse=True
     )
     assert fewest[0]["visits"] <= most[-1]["visits"]
+
+
+# ---------- cost controls: FAQs, rules first, the AI budget, the question limit ----------
+
+
+def _rules(root: Path, **chat: Any) -> None:
+    """A rules file in a test root that changes only the chat settings given."""
+    path = root / "usecase" / "rules.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["chat:"] + [f"  {key}: {value}" for key, value in chat.items()]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_the_faqs_are_answered_from_the_data_without_a_model(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    from shelfguard.assistant.engine import faq_answers
+    from shelfguard.assistant.faq import FAQS
+
+    data, results = promo
+    board = faq_answers(data, results, tmp_path)
+    assert board["count"] == 10
+    assert len(board["faqs"]) == 10
+    assert {f["topic"] for f in board["faqs"]} >= {
+        "Compliance",
+        "Disputes",
+        "Analyst review",
+        "Deducted over the fee",
+        "Agreements",
+        "AI usage",
+    }
+    assert all(
+        f["text"] and not f["text"].startswith("Not available") for f in board["faqs"]
+    )
+    # Every FAQ, not only the ten shown, names a tool that exists
+    from shelfguard.assistant.tools import BY_NAME
+
+    assert all(item.tool in BY_NAME for item in FAQS)
+    _rules(tmp_path, faq_count=3)
+    assert len(faq_answers(data, results, tmp_path)["faqs"]) == 3
+
+
+def test_a_faq_is_free_and_does_not_count(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    model = FakeModel([])  # any call would fail: a FAQ must not reach the model
+    reply = ask(
+        promo,
+        tmp_path,
+        "Which stores miss compliance most?",
+        session="faq",
+        model=model,
+    )
+    assert reply["route"] == "faq"
+    assert reply["model_calls"] == 0
+    assert reply["rows"]
+    assert model.seen == []
+    assert reply["session"]["asked"] == 0
+    assert reply["session"]["free_answers"] == 1
+
+
+def test_rules_first_skips_the_model_when_the_rules_are_sure(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    model = FakeModel([])
+    reply = ask(
+        promo,
+        tmp_path,
+        "Top stores where compliance is not met",
+        session="rf",
+        model=model,
+    )
+    assert reply["route"] == "rules_first"
+    assert reply["tool"] == "noncompliant_stores"
+    assert model.seen == []
+    assert reply["metrics"]["cost_usd"] == 0
+
+
+def test_an_unclear_question_still_goes_to_the_model(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    model = FakeModel(
+        [
+            _step("out_of_stock", {"top": 3}),
+            _step("answer", text="The worst shop is out of stock often."),
+        ]
+    )
+    reply = ask(promo, tmp_path, "Where do shelves run empty?", model=model)
+    assert reply["route"] == "model"
+    assert len(model.seen) == 2
+
+
+def test_rules_first_can_be_turned_off(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    _rules(tmp_path, rules_first="false")
+    model = FakeModel(
+        [
+            _step("noncompliant_stores", {"top_n": 3}),
+            _step("answer", text="These shops missed the mechanic."),
+        ]
+    )
+    reply = ask(promo, tmp_path, "Top stores where compliance is not met", model=model)
+    assert reply["route"] == "model"
+    assert len(model.seen) == 2
+
+
+def test_past_the_budget_the_rules_answer_for_free(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    from shelfguard.assistant.engine import budget
+
+    _rules(tmp_path, daily_budget_usd=0.0001)
+    model = FakeModel(
+        [
+            _step("out_of_stock", {"top": 3}),
+            _step("answer", text="The worst shop is out of stock often."),
+        ],
+        price_in_per_mtok=1000.0,
+        price_out_per_mtok=1000.0,
+    )
+    first = ask(promo, tmp_path, "Where do shelves run empty?", model=model)
+    assert first["route"] == "model"
+    assert first["metrics"]["cost_usd"] > 0.0001
+    assert budget(tmp_path)["day"]["reached"] is True
+    calls = len(model.seen)
+    second = ask(promo, tmp_path, "Where do the shelves go empty most?", model=model)
+    assert second["route"] == "budget"
+    assert len(model.seen) == calls  # the model was not asked
+    assert second["metrics"]["cost_usd"] == 0
+    assert any("budget" in event for event in second["guard"])
+    # Not cached: once the budget is back the model answers it
+    again = ask(promo, tmp_path, "Where do the shelves go empty most?", model=model)
+    assert again["route"] == "budget"
+
+
+def test_a_chat_stops_at_its_question_limit_with_a_receipt(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    from shelfguard.assistant.engine import session_usage
+
+    _rules(tmp_path, session_question_limit=2)
+    one = ask(promo, tmp_path, "Shops having more out of stock", session="lim")
+    assert one["session"] == {**one["session"], "asked": 1, "left": 1, "limit": 2}
+    ask(promo, tmp_path, "Plot sales vs store visits", session="lim")
+    full = ask(promo, tmp_path, "Dispute summary for R01", session="lim")
+    assert full["limit_reached"] is True
+    assert full["route"] == "limit"
+    assert full["tools"] == []
+    assert full["session"]["left"] == 0
+    # A FAQ is still answered, free, in a full chat
+    faq = ask(promo, tmp_path, "What is waiting for a person?", session="lim")
+    assert faq["route"] == "faq"
+    assert faq["rows"]
+    # Another chat starts with its full allowance
+    assert session_usage("other", tmp_path)["left"] == 2
+    receipt = session_usage("lim", tmp_path)
+    assert receipt["asked"] == 2
+    assert receipt["model_calls"] == 0
+    assert receipt["cost_usd"] == 0
+
+
+def test_it_says_so_when_it_is_not_sure(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    reply = ask(promo, tmp_path, "What will the weather be like on Mars tomorrow?")
+    assert reply["unsure"] is not None
+    assert reply["unsure"]["reason"] in ("no_match", "no_data")
+    assert reply["unsure"]["look"]
+    assert reply["unsure"]["try"]
+    sure = ask(promo, tmp_path, "Shops having more out of stock")
+    assert sure["unsure"] is None
+
+
+def test_an_invented_number_is_flagged_as_unsure(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    model = FakeModel(
+        [
+            _step("out_of_stock", {"top": 3}),
+            _step("answer", text="Shop S999 was out of stock 98765 times."),
+        ]
+    )
+    reply = ask(promo, tmp_path, "Where do shelves run empty?", model=model)
+    assert reply["unsure"]["reason"] == "numbers"
+    assert "98765" not in reply["text"]
+
+
+def test_the_chat_settings_are_checked(tmp_path: Path) -> None:
+    _rules(tmp_path, session_question_limit=-1)
+    with pytest.raises(ValueError, match="session_question_limit"):
+        load_rules(tmp_path)
+    assert load_rules(ROOT)["chat"]["session_question_limit"] == 20

@@ -15,6 +15,7 @@ import argparse
 import csv
 import hashlib
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -1739,14 +1740,19 @@ def filter_rows(rows: list[dict], query: dict[str, list[str]]) -> list[dict]:
 class Handler(BaseHTTPRequestHandler):
     data_dir: Path
     results_path: Path
+    # The built app (frontend/roizor-studio/dist) when started with --ui: one port for
+    # the pages and the API, as on a server. Without it, / is the desk page.
+    ui_dir: Path | None = None
 
     def log_message(self, fmt: str, *args) -> None:
         return
 
-    def _send(self, code: int, body: bytes, content_type: str) -> None:
+    def _send(
+        self, code: int, body: bytes, content_type: str, cache: str = "no-store"
+    ) -> None:
         self.send_response(code)
         self.send_header("Content-Type", content_type)
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -1761,12 +1767,63 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("body must be a json object")
         return payload
 
+    def _ui_file(self, path: str) -> bool:
+        """Serve the built app: a file under dist, or index.html for an app route."""
+        root = Handler.ui_dir
+        if root is None or path.startswith("/api/"):
+            return False
+        target = (root / path.lstrip("/")).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            target = root / "index.html"  # the app's own router reads the path
+        kind = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        if kind.startswith("text/") or kind in ("application/javascript", "image/svg+xml"):
+            kind += "; charset=utf-8"
+        # Built assets carry a hash in their name, so they never change: cache them
+        cache = (
+            "public, max-age=31536000, immutable"
+            if "/assets/" in path
+            else "no-cache"
+        )
+        self._send(200, target.read_bytes(), kind, cache)
+        return True
+
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         try:
             scope = from_query(parse_qs(parsed.query))
         except ValueError as exc:
             self._json(400, {"error": f"filter: {exc}"})
+            return
+        if parsed.path == "/api/health":
+            # For a load balancer or a monitor: up, and reading which data
+            self._json(
+                200,
+                {
+                    "ok": True,
+                    "data_dir": _relative(Handler.data_dir),
+                    "results": Handler.results_path.exists(),
+                    "model_provider": _model_provider() or "none",
+                },
+            )
+            return
+        if parsed.path == "/api/faq":
+            from shelfguard.assistant.engine import faq_answers
+
+            try:
+                self._json(
+                    200,
+                    faq_answers(Handler.data_dir, Handler.results_path, ROOT, scope),
+                )
+            except Exception as exc:
+                self._json(500, {"error": str(exc)})
+            return
+        if parsed.path == "/api/chat/session":
+            from shelfguard.assistant.engine import session_usage
+
+            session = (parse_qs(parsed.query).get("session") or ["desk"])[0][:40]
+            self._json(200, session_usage(session, ROOT))
+            return
+        if self._ui_file(parsed.path):
             return
         if parsed.path == "/":
             self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
@@ -2157,7 +2214,23 @@ def main() -> None:
         "--results", type=Path, default=ROOT / "research" / "results.json"
     )
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="the address to listen on; 0.0.0.0 on a server behind a proxy",
+    )
+    parser.add_argument(
+        "--ui",
+        type=Path,
+        default=None,
+        help="serve the built app from this folder (frontend/roizor-studio/dist)",
+    )
     args = parser.parse_args()
+    if args.ui is not None:
+        ui = args.ui.resolve()
+        if not (ui / "index.html").is_file():
+            parser.error(f"{ui} has no index.html: build the app first (npx vite build)")
+        Handler.ui_dir = ui
     Handler.data_dir = args.data_dir.resolve()
     Handler.results_path = args.results.resolve()
     # With a model in .env the desk starts with it on; the switch on the Run page turns it off.
@@ -2175,8 +2248,10 @@ def main() -> None:
         print(
             "Models: " + ", ".join(f"{task}={label}" for task, label in labels.items())
         )
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    print(f"ShelfGuard desk  http://127.0.0.1:{args.port}")
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"ShelfGuard desk  http://{args.host}:{args.port}")
+    if Handler.ui_dir is not None:
+        print(f"Serving the app from {Handler.ui_dir}")
     print(f"Reading {args.data_dir} and {args.results}")
     server.serve_forever()
 

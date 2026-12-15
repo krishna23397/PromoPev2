@@ -16,10 +16,10 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
 import { Icon } from "@/components/studio/Icon";
-import { ChartColumnIcon, ClockIcon, CpuIcon, FlaskIcon, GaugeIcon, MicroscopeIcon, PlayIcon, ScanSearchIcon, ShieldCheckIcon, WorkflowIcon } from "@/lib/icons";
+import { ChartColumnIcon, ClockIcon, CpuIcon, FlaskIcon, GaugeIcon, MicroscopeIcon, PlayIcon, ScanSearchIcon, ShieldCheckIcon, WalletIcon, WorkflowIcon } from "@/lib/icons";
 import { openPipelineInStudio } from "@/lib/pipeline";
 import { navigate } from "@/lib/router";
-import { STEPS, higher, lower, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type Connectors, type Job, type Metrics, type ModelLabels, type Overview, type RunConfig, type ScopeChoices, type Score } from "@/lib/shelfguard";
+import { STEPS, higher, lower, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type BudgetPeriod, type Connectors, type Job, type Metrics, type ModelLabels, type Overview, type RunConfig, type ScopeChoices, type Score } from "@/lib/shelfguard";
 import { isEverything, retailerText, scopeBody, spanText, useScope } from "@/lib/scope";
 import { AlreadyDone, BarChart, DataTable, ErrorBox, Kpi, Section, StatusIcon } from "./parts";
 import { MetricsSkeleton, ResearchSkeleton, RunSkeleton } from "./Skeleton";
@@ -307,6 +307,22 @@ const Tile = ({ v, l }: { v: string; l: string }) => (
 
 /* ---------- AI metrics ---------- */
 
+/** Spent against a cap, with how much is left; past the cap the rules answer at $0 */
+function BudgetKpi({ label, b, after }: { label: string; b: BudgetPeriod; after: string }) {
+  const spent = `$${b.spent_usd.toFixed(4)}`;
+  if (!b.cap_usd) return <Kpi icon={WalletIcon} label={label} value={spent} note="no cap set (Rules page)" />;
+  return (
+    <Kpi
+      icon={WalletIcon}
+      label={label}
+      value={`${spent} of $${b.cap_usd.toFixed(2)}`}
+      level={lower(b.spent_usd / b.cap_usd, 0.8, 1)}
+      criterion="under 80% on track, up to 100% watch"
+      note={b.reached ? `Spent: questions are answered by the rules at $0 ${after}` : `$${(b.left_usd ?? 0).toFixed(4)} left`}
+    />
+  );
+}
+
 export function MetricsView() {
   const m = useApi<Metrics>("/api/metrics");
   if (m.error) return <ErrorBox error={m.error} />;
@@ -327,6 +343,12 @@ export function MetricsView() {
         <Kpi icon={GaugeIcon} label="Cache hit rate" value={pct(d.cache_hit_rate, 0)} level={higher(d.cache_hit_rate, 0.5, 0.2)} criterion="50% or more on track, 20% or more watch" note="answers and tool results, keyed by data and rules version" />
         <Kpi icon={CpuIcon} label="Model cost" value={`$${d.cost_usd.toFixed(4)}`} note={`${d.model_calls} calls · ${num(d.input_tokens)} in / ${num(d.output_tokens)} out tokens`} />
       </div>
+      {d.budget && (
+        <div className="report__stats">
+          <BudgetKpi label="AI budget today" b={d.budget.day} after="until midnight" />
+          <BudgetKpi label="AI budget this month" b={d.budget.month} after="until the month ends" />
+        </div>
+      )}
       <div className="sg-grid sg-grid--wide">
         <Section title="What the assistant looked up" icon={ScanSearchIcon}>
           <BarChart rows={Object.entries(d.tools).sort((a, b) => b[1] - a[1]).map(([tool, calls]) => ({ tool, calls }))} x="tool" y="calls" label="Calls per tool" />

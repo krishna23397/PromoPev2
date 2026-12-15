@@ -116,3 +116,9 @@ chat:
   rows_to_model: 15
   cache_answers: true
   rag_top_k: 4
+  session_question_limit: 20
+  daily_budget_usd: 1.0
+  monthly_budget_usd: 20.0
+  rules_first: true
+  rules_first_min_score: 10
+  faq_count: 10

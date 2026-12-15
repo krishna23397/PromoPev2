@@ -198,6 +198,7 @@ export type Metrics = {
   guard_events: number;
   tools: Record<string, number>;
   recent: Record<string, unknown>[];
+  budget?: Budget;
 };
 
 export type BenchmarkMethod = {
@@ -246,7 +247,35 @@ export type ChatAnswer = {
   versions: Record<string, string>;
   guard: string[];
   trace_id: string;
+  /** Who answered: faq and rules_first and cache cost nothing; budget = the AI budget was spent, the rules answered */
+  route?: "faq" | "rules_first" | "rules" | "model" | "cache" | "budget" | "limit" | "guard" | string;
+  /** Set when the assistant is not sure, instead of guessing: why, where to look instead, what to try */
+  unsure?: { reason: "no_data" | "numbers" | "no_match"; message: string; look: { label: string; path: string }[]; try: string[] } | null;
+  /** The chat's question limit was reached: this answer is the notice */
+  limit_reached?: boolean;
+  /** What this chat has used so far, this answer included */
+  session?: SessionUsage;
 };
+
+/** One chat's usage: the question counter and the cost receipt */
+export type SessionUsage = {
+  asked: number;
+  answers: number;
+  model_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  cache_hits: number;
+  free_answers: number;
+  limit: number;
+  left: number | null;
+};
+
+/** The Playground's ready-made questions, answered from the data with no model */
+export type Faqs = { faqs: { id: string; topic: string; question: string; title: string; text: string; rows: number }[]; count: number; scope: string; data_version: string };
+
+export type Budget = { day: BudgetPeriod; month: BudgetPeriod; reached: boolean };
+export type BudgetPeriod = { cap_usd: number; spent_usd: number; left_usd: number | null; reached: boolean };
 
 /** Set when the run was not started because the same run already finished */
 export type AlreadyFinished = { finished_at: string; model: string | null; model_calls: number; cost_usd: number };

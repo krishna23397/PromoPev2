@@ -72,7 +72,7 @@ export function scopeQuery(s: Scope): string {
 export const scopeBody = (s: Scope) => (isEverything(s) ? null : s);
 
 /** The endpoints that read only the filter's slice; a single line or agreement opens whatever the filter */
-const SCOPED = new Set(["/api/overview", "/api/deductions", "/api/agreements", "/api/kpis", "/api/visits"]);
+const SCOPED = new Set(["/api/overview", "/api/deductions", "/api/agreements", "/api/kpis", "/api/visits", "/api/faq"]);
 export function withScope(path: string, s: Scope): string {
   const [base, query = ""] = path.split("?");
   if (!SCOPED.has(base) || isEverything(s)) return path;

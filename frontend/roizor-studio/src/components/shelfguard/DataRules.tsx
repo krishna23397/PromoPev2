@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
 import { Badge } from "@/components/ui/badge";
 import { Icon } from "@/components/studio/Icon";
-import { DatabaseZapIcon, FileTextIcon, ListChecksIcon, PlayIcon, SlidersHorizontalIcon, ShieldAlertIcon } from "@/lib/icons";
+import { DatabaseZapIcon, FileTextIcon, HandCoinsIcon, ListChecksIcon, MessageCircleQuestionIcon, PlayIcon, ShieldAlertIcon, SparklesIcon, type IconData } from "@/lib/icons";
 import { FINDING_RULES, api, humanize, refreshAll, useApi, type Quality, type QualityIssue, type Rules } from "@/lib/shelfguard";
 import { Bars, DataTable, ErrorBox, Kpi, Section } from "./parts";
 import { QualitySkeleton, RulesSkeleton } from "./Skeleton";
@@ -150,45 +150,76 @@ export function QualityView({ onRun, busy }: { onRun: (gate: boolean) => void; b
 const CHOICES: Record<string, string[]> = {
   "matching.method": ["normalized", "literal", "fuzzy", "llm", "cascade"],
 };
-const HINTS: Record<string, string> = {
-  auto_file_limit_inr: "Empty uses the data's own limit (₹2,00,000).",
-  "matching.method": "normalized is the tested best; llm and cascade need a model in .env.",
-  "matching.guard_references": "Strip sentences in a note that try to steer the match.",
-  "findings.coverage_min": "Rule 5, insufficient evidence: share of the agreement's stores that must be visited that month (1/2).",
-  "findings.mechanic_majority": "Rule 6, below compliance: a store complies when more than this share of its visits show the mechanic.",
-  "findings.out_of_stock_max": "Rule 6, below compliance: and no more than this share of its visits show out_of_stock.",
-  "data_quality.gate": "On: a line resting on an error goes to Review data, not filed.",
-  "agent.case_cap": "At most this many lines get an agent's brief per run.",
-  "chat.cache_answers": "Answer a repeated question from the cache.",
-};
+/**
+ * The settings a business user changes, in four groups, each with its plain name and what it does. Everything else in
+ * usecase/rules.yaml (phrase lists, injection patterns, the check order fixed by the statement, token and tool caps)
+ * keeps its tested value and stays out of this page.
+ */
+type Setting = { path: string; label: string; hint: string };
+const SETTINGS: { title: string; icon: IconData; items: Setting[] }[] = [
+  {
+    title: "Disputes and findings",
+    icon: HandCoinsIcon,
+    items: [
+      { path: "auto_file_limit_inr", label: "Auto-file limit (₹)", hint: "A dispute up to this amount is filed automatically; above it a person signs it off. Empty uses the data's own limit (₹2,00,000)." },
+      { path: "findings.coverage_min", label: "Stores that must be visited", hint: "Rule 5, insufficient evidence: the share of the agreement's stores visited that month (1/2)." },
+      { path: "findings.mechanic_majority", label: "Visits that must show the mechanic", hint: "Rule 6, below compliance: a store complies when more than this share of its visits show the mechanic." },
+      { path: "findings.out_of_stock_max", label: "Out-of-stock visits allowed", hint: "Rule 6, below compliance: and no more than this share of its visits found the product out of stock." },
+    ],
+  },
+  {
+    title: "Matching and data quality",
+    icon: DatabaseZapIcon,
+    items: [
+      { path: "matching.method", label: "How a deduction finds its agreement", hint: "normalized is the tested best; llm and cascade need a model in .env." },
+      { path: "matching.guard_references", label: "Ignore notes that try to steer the match", hint: "Strips sentences in a retailer's note that try to point at another deal." },
+      { path: "data_quality.gate", label: "Hold lines resting on bad data", hint: "On: a line resting on a data error goes to Review data instead of being filed." },
+    ],
+  },
+  {
+    title: "AI agent",
+    icon: SparklesIcon,
+    items: [
+      { path: "agent.enabled", label: "Agent briefs for the analyst", hint: "The agent writes a short brief for each line that needs a person." },
+      { path: "agent.case_cap", label: "Lines the agent may brief per run", hint: "Caps the model calls a run can make." },
+    ],
+  },
+  {
+    title: "Ask ShelfGuard: limits and cost",
+    icon: MessageCircleQuestionIcon,
+    items: [
+      { path: "chat.session_question_limit", label: "Questions per chat", hint: "Then the chat shows its cost receipt and asks for a new chat. 0 = no limit. Ready-made FAQs don't count." },
+      { path: "chat.daily_budget_usd", label: "AI budget per day ($)", hint: "Past it, questions are answered by the rules at no cost until midnight. 0 = no cap." },
+      { path: "chat.monthly_budget_usd", label: "AI budget per month ($)", hint: "The same, for the calendar month. 0 = no cap." },
+      { path: "chat.rules_first", label: "Rules first, AI only when needed", hint: "A question the rules answer with certainty never calls the model." },
+      { path: "chat.faq_count", label: "Ready-made FAQs on the start screen", hint: "Answered from the data with no model, so they are free." },
+      { path: "chat.cache_answers", label: "Reuse earlier answers", hint: "A repeated question on the same data is answered from the cache, at no cost." },
+    ],
+  },
+];
+
+function valueAt(rules: Record<string, unknown>, path: string): unknown {
+  return path.split(".").reduce<unknown>((at, part) => (at && typeof at === "object" ? (at as Record<string, unknown>)[part] : undefined), rules);
+}
 
 export function RulesView() {
   const r = useApi<Rules>("/api/rules");
   if (r.error) return <ErrorBox error={r.error} />;
   if (!r.data) return <RulesSkeleton />;
   const rules = r.data.rules;
-  const top = Object.entries(rules).filter(([, v]) => typeof v !== "object" || v === null || Array.isArray(v));
-  const groups = Object.entries(rules).filter(([, v]) => v && typeof v === "object" && !Array.isArray(v)) as [string, Record<string, unknown>][];
   return (
     <>
       <div className="view__note small">
         <Badge tone="purple">{`version ${r.data.version}`}</Badge>
-        Each change is checked, written to usecase/rules.yaml and used by the next run. The same rules can be changed from Inspect ShelfGuard, e.g. "set data_quality.gate true".
+        Each change is checked, written to usecase/rules.yaml and used from the next question or run.
       </div>
       <FindingRules />
-      {top.length > 0 && (
-        <Section title="General settings" icon={SlidersHorizontalIcon}>
-          {top.map(([k, v]) => (
-            <RuleRow key={k} path={k} value={v} />
-          ))}
-        </Section>
-      )}
       <div className="sg-grid sg-grid--2">
-        {groups.map(([g, values]) => (
-          <Section key={g} title={humanize(g)} icon={SlidersHorizontalIcon}>
+        {SETTINGS.map((g) => (
+          <Section key={g.title} title={g.title} icon={g.icon}>
             <div>
-              {Object.entries(values).map(([k, v]) => (
-                <RuleRow key={k} path={`${g}.${k}`} value={v} />
+              {g.items.map((item) => (
+                <RuleRow key={item.path} path={item.path} label={item.label} hint={item.hint} value={valueAt(rules, item.path)} />
               ))}
             </div>
           </Section>
@@ -221,7 +252,7 @@ function FindingRules() {
   );
 }
 
-function RuleRow({ path, value }: { path: string; value: unknown }) {
+function RuleRow({ path, label, hint, value }: { path: string; label: string; hint: string; value: unknown }) {
   const shown = Array.isArray(value) ? value.join(", ") : value == null ? "" : String(value);
   const [draft, setDraft] = useState(shown);
   const [state, setState] = useState<{ saving: boolean; error: string; saved: boolean }>({ saving: false, error: "", saved: false });
@@ -235,7 +266,6 @@ function RuleRow({ path, value }: { path: string; value: unknown }) {
       setState({ saving: false, error: (e as Error).message, saved: false });
     }
   };
-  const key = path.split(".").pop() ?? path;
   let control;
   if (typeof value === "boolean") {
     control = <Switch aria-label={path} checked={value} disabled={state.saving} onChange={(e) => save(e.target.checked)} />;
@@ -255,12 +285,12 @@ function RuleRow({ path, value }: { path: string; value: unknown }) {
   return (
     <div className="sg-rule">
       <span>
-        <span className="sg-rule__key">{humanize(key)}</span>
+        <span className="sg-rule__key">{label}</span>
         <span className="small muted mono" style={{ display: "block" }}>{path}</span>
       </span>
       <span className="sg-rule__value">
         {control}
-        {HINTS[path] && <span className="small muted" style={{ display: "block", marginTop: 4 }}>{HINTS[path]}</span>}
+        <span className="small muted" style={{ display: "block", marginTop: 4 }}>{hint}</span>
         {state.error && <span className="small sev-error" style={{ display: "block", marginTop: 4 }}>{state.error}</span>}
       </span>
       <span className="small muted">{state.saved ? "saved" : ""}</span>

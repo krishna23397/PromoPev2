@@ -1,6 +1,9 @@
 /*
- * Ask ShelfGuard (business questions) and Inspect ShelfGuard (how the solution is built): one conversation per mode, kept
- * in this browser with a History of past chats. Each answer shows its text, a chart and table when it has rows, the tools it called (affectUI's
+ * Ask ShelfGuard: business questions, one conversation at a time, kept in this browser with a History of past chats.
+ * The start screen shows ready-made FAQs, already answered from the data (no model, free). Each chat may ask a set
+ * number of questions (the rules' chat.session_question_limit); the composer counts them down, warns at the last one,
+ * and a full chat shows its cost receipt. Every answer says who answered it: a FAQ, the rules (sure, so no model), the
+ * cache, the agent, or the rules because the AI budget was spent, and it says so when it is not sure. Each answer shows its text, a chart and table when it has rows, the tools it called (affectUI's
  * ToolCallCard, with their arguments), where its numbers come from, and what it cost. The assistant runs in Python
  * (shelfguard/assistant): a guard, a cache, memory in sqlite, a planner, a tool registry and a grounding check.
  */
@@ -15,8 +18,9 @@ import { TextField } from "@/components/ui/text-field";
 import { ThinkingLoader } from "@/components/ui/thinking-loader";
 import { ToolCallCard } from "@/components/ui/tool-call-card";
 import { Icon } from "@/components/studio/Icon";
-import { FileTextIcon, FilterIcon, HandCoinsIcon, HistoryIcon, MessageCircleQuestionIcon, PackageIcon, PlusIcon, ScanSearchIcon, SendIcon, ShieldAlertIcon, SparklesIcon, StoreIcon, TrashIcon, UsersIcon, type IconData } from "@/lib/icons";
-import { api, higher, humanize, lower, modelName, refreshAll, useApi, type ChatAnswer, type Level, type ModelLabels } from "@/lib/shelfguard";
+import { AlertIcon, FileTextIcon, FilterIcon, HandCoinsIcon, HistoryIcon, LightbulbIcon, MessageCircleQuestionIcon, PackageIcon, PlusIcon, ReceiptIcon, ScanSearchIcon, SendIcon, ShieldAlertIcon, SparklesIcon, StoreIcon, TrashIcon, UsersIcon, type IconData } from "@/lib/icons";
+import { navigate } from "@/lib/router";
+import { api, higher, humanize, lower, modelName, refreshAll, useApi, type ChatAnswer, type Faqs, type Level, type ModelLabels, type SessionUsage } from "@/lib/shelfguard";
 import { getScope, scopeBody } from "@/lib/scope";
 import { BarChart, DataTable, Scatter } from "./parts";
 
@@ -154,6 +158,21 @@ export function ChatView({ mode }: { mode: Mode }) {
   const [modelPick, setUseModel] = useState<boolean | null>(null);
   const useModel = modelPick ?? !!provider;
   const log = useRef<HTMLDivElement>(null);
+  // The ready-made answers (on the master filter), and what this chat has used
+  const faq = useApi<Faqs>(mode === "ask" ? "/api/faq" : null);
+  const [usage, setUsage] = useState<SessionUsage | null>(null);
+  useEffect(() => {
+    let live = true;
+    setUsage(null);
+    api<SessionUsage>(`/api/chat/session?session=${encodeURIComponent(session)}`)
+      .then((u) => live && setUsage(u))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [session]);
+  const full = !!usage && usage.limit > 0 && usage.left === 0;
+  const faqQuestions = new Set((faq.data?.faqs ?? []).map((f) => f.question.toLowerCase()));
   // A link can carry a question: /shelfguard/ask?q=… asks it once, when the page opens
   const asked = useRef(false);
   useEffect(() => {
@@ -171,7 +190,8 @@ export function ChatView({ mode }: { mode: Mode }) {
 
   const ask = async (question: string) => {
     const q = question.trim();
-    if (!q || busy) return;
+    // A full chat still opens a ready-made FAQ: those are free and not counted
+    if (!q || busy || (full && !faqQuestions.has(q.toLowerCase()))) return;
     const id = session;
     const base = turns;
     setText("");
@@ -181,6 +201,7 @@ export function ChatView({ mode }: { mode: Mode }) {
     try {
       const a = await api<ChatAnswer>("/api/chat", { method: "POST", body: { mode, question: q, session: id, use_model: useModel && !!provider, scope: scopeBody(getScope()) } });
       turn = { q, a };
+      if (a.session && current.current === id) setUsage(a.session);
       if (a.tools.some((x) => x.tool === "set_rule")) refreshAll();
     } catch (e) {
       turn = { q, error: (e as Error).message };
@@ -220,6 +241,30 @@ export function ChatView({ mode }: { mode: Mode }) {
               </span>
               <h2>{WELCOME[mode].title}</h2>
               <p>{WELCOME[mode].text}</p>
+              {(faq.data?.faqs.length ?? 0) > 0 && (
+                <section className="sg-faq" aria-label="Frequently asked, answered already">
+                  <h3>
+                    <Icon icon={LightbulbIcon} size={15} />
+                    Answered already, from your data
+                    <Badge tone="success" size="sm">free · no AI</Badge>
+                  </h3>
+                  <div className="sg-faq__list">
+                    {faq.data!.faqs.map((f) => (
+                      <article key={f.id} className="sg-faq__card">
+                        <span className="sg-faq__topic small">{f.topic}</span>
+                        <h4>{f.question}</h4>
+                        <p className="small">{f.text}</p>
+                        {f.rows > 0 && (
+                          <button type="button" className="sg-link small" onClick={() => ask(f.question)} disabled={busy}>
+                            {`See the ${f.rows} rows`}
+                          </button>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
+              <h3 className="sg-starters__title">Or ask your own</h3>
               <div className="sg-starters">
                 {SUGGEST[mode].map((g) => (
                   <section key={g.title} className="sg-starter" aria-label={g.title}>
@@ -264,9 +309,9 @@ export function ChatView({ mode }: { mode: Mode }) {
                 </div>
               ) : t.a ? (
                 <>
-                  <Answer a={t.a} agent={chatModel} />
+                  <Answer a={t.a} agent={chatModel} onAsk={i === turns.length - 1 && !full ? ask : undefined} />
                   {/* Under the latest answer only: what to ask next */}
-                  {i === turns.length - 1 && !busy && (() => {
+                  {i === turns.length - 1 && !busy && !full && (() => {
                     const next = followUps(mode, turns.map((x) => x.q), t.a.title);
                     return next.length ? (
                       <div className="sg-next" role="group" aria-label="Ask next">
@@ -290,6 +335,7 @@ export function ChatView({ mode }: { mode: Mode }) {
               )}
             </div>
           ))}
+          {full && usage && !busy && <Receipt usage={usage} onNew={() => fresh()} />}
         </div>
       </div>
 
@@ -309,8 +355,9 @@ export function ChatView({ mode }: { mode: Mode }) {
               onChange={(e) => setText(e.target.value)}
               maxLength={500}
               autoFocus
+              disabled={full}
             />
-            <Button type="submit" variant="primary" icon={<Icon icon={SendIcon} />} loading={busy} disabled={!text.trim()}>
+            <Button type="submit" variant="primary" icon={<Icon icon={SendIcon} />} loading={busy} disabled={!text.trim() || full}>
               {isAsk ? "Ask" : "Inspect"}
             </Button>
           </div>
@@ -320,6 +367,7 @@ export function ChatView({ mode }: { mode: Mode }) {
               <Icon icon={SparklesIcon} size={14} />
               {useModel && provider ? `Agent on · ${chatModel || provider}` : provider ? "Agent off · offline rules" : "Offline rules · no model set up"}
             </span>
+            {usage && <QuestionCounter usage={usage} />}
             <span style={{ display: "flex", gap: 12, alignItems: "center" }}>
               {provider && <Switch size="sm" label="Use the agent" checked={useModel} onChange={(e) => setUseModel(e.target.checked)} />}
               {history.length > 0 && (
@@ -534,24 +582,100 @@ function SearchAnswer({ a }: { a: ChatAnswer }) {
   );
 }
 
-function Answer({ a, agent }: { a: ChatAnswer; agent?: string }) {
+/** Who answered, in words, and what it cost: the free routes say $0 so the saving is visible */
+const ROUTES: Record<string, { label: string; tone: "success" | "warning" | "neutral"; title: string }> = {
+  faq: { label: "Ready-made answer · $0", tone: "success", title: "A frequently asked question, answered from the data by its tool: no model" },
+  rules_first: { label: "Answered without AI · $0", tone: "success", title: "The rules were sure what you asked, so the model was not called" },
+  cache: { label: "Answered before · $0", tone: "success", title: "The same question on the same data was answered before: no tokens used" },
+  budget: { label: "AI budget reached · rules answered", tone: "warning", title: "Today's or this month's AI budget is spent, so the rules answered at no cost" },
+};
+
+/** What a full chat used: shown when it reaches its question limit */
+function Receipt({ usage, onNew }: { usage: SessionUsage; onNew: () => void }) {
+  return (
+    <section className="sg-receipt" aria-label="This chat's receipt">
+      <h3>
+        <Icon icon={ReceiptIcon} size={16} />
+        {`This chat has used its ${usage.limit} questions`}
+      </h3>
+      <dl className="report__facts">
+        <dt>Questions asked</dt>
+        <dd>{usage.asked}</dd>
+        <dt>Answered at no cost</dt>
+        <dd>{`${usage.free_answers} of ${usage.answers}${usage.cache_hits ? ` (${usage.cache_hits} from earlier answers)` : ""}`}</dd>
+        <dt>AI model calls</dt>
+        <dd>{usage.model_calls}</dd>
+        <dt>Tokens</dt>
+        <dd>{`${usage.input_tokens.toLocaleString("en-IN")} in · ${usage.output_tokens.toLocaleString("en-IN")} out`}</dd>
+        <dt>Cost of this chat</dt>
+        <dd><b>{`$${usage.cost_usd.toFixed(4)}`}</b></dd>
+      </dl>
+      <p className="small muted" style={{ margin: 0 }}>The ready-made answers on the start screen stay free. Start a new chat to keep asking.</p>
+      <Button variant="primary" size="sm" icon={<Icon icon={PlusIcon} />} onClick={onNew} style={{ justifySelf: "start" }}>
+        Start a new chat
+      </Button>
+    </section>
+  );
+}
+
+/** "12 of 20 questions left · $0.0031 so far", with a reminder at the last question */
+function QuestionCounter({ usage }: { usage: SessionUsage }) {
+  const cost = `$${usage.cost_usd.toFixed(4)} so far`;
+  if (!usage.limit) return <span className="sg-counter small">{cost}</span>;
+  const left = usage.left ?? 0;
+  const last = left === 1;
+  return (
+    <span className="sg-counter small" data-last={last || undefined} data-full={left === 0 || undefined} role="status" aria-live="polite">
+      {left === 0 ? "No questions left in this chat" : last ? "Last question in this chat" : `${left} of ${usage.limit} questions left`}
+      {` · ${cost}`}
+    </span>
+  );
+}
+
+/** Said plainly when the assistant is not sure, with where to look instead */
+function Unsure({ u, onAsk }: { u: NonNullable<ChatAnswer["unsure"]>; onAsk?: (q: string) => void }) {
+  return (
+    <div className="sg-unsure" role="note">
+      <p>
+        <Icon icon={AlertIcon} size={15} />
+        <span><b>Not sure. </b>{u.message}</span>
+      </p>
+      <div className="sg-unsure__links">
+        {u.look.map((l) => (
+          <Button key={l.path} variant="secondary" size="sm" onClick={() => navigate(l.path)}>{l.label}</Button>
+        ))}
+        {onAsk && u.reason !== "numbers" && u.try.map((q) => (
+          <button key={q} type="button" className="sg-next__q" onClick={() => onAsk(q)}>{q}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Answer({ a, agent, onAsk }: { a: ChatAnswer; agent?: string; onAsk?: (q: string) => void }) {
   const m = a.metrics;
   const search = a.tools.some((t) => t.tool === "search");
   const byModel = m.planner === "model";
+  const route = a.route ? ROUTES[a.route] : undefined;
   return (
     <article className="sg-a" data-refused={a.refused || undefined}>
       <h3>
         <Icon icon={a.refused ? ShieldAlertIcon : SparklesIcon} size={16} />
         {search ? "What the documents say" : a.title}
-        <Badge className="sg-a__by" tone={byModel ? "purple" : "neutral"} dot>
-          {byModel ? `Agent · ${agent || "model"}` : "Offline rules"}
-        </Badge>
+        {route ? (
+          <Badge className="sg-a__by" tone={route.tone} dot title={route.title}>{route.label}</Badge>
+        ) : (
+          <Badge className="sg-a__by" tone={byModel ? "purple" : "neutral"} dot>
+            {byModel ? `Agent · ${agent || "model"}` : "Offline rules"}
+          </Badge>
+        )}
         {a.versions?.scope && a.versions.scope !== "all" && (
           <Badge tone="purple" icon={<Icon icon={FilterIcon} size={12} />} title="The master filter this answer was worked out on: the tools and the model saw only this slice">
             {a.versions.scope}
           </Badge>
         )}
       </h3>
+      {a.unsure && <Unsure u={a.unsure} onAsk={onAsk} />}
       {search ? <SearchAnswer a={a} /> : <Markdown text={a.text} />}
       {a.chart && a.rows.length > 0 && (a.chart.type === "scatter" ? <Scatter rows={a.chart.points ?? a.rows} x={a.chart.x} y={a.chart.y} id={a.chart.id} /> : <BarChart rows={a.rows} x={a.chart.x} y={a.chart.y} label={CHART_LABEL[a.chart.y] ?? a.chart.label} level={chartLevel(a.chart.y, a.rows)} />)}
       {/* A search's rows are the passages above, so they aren't repeated as a table */}

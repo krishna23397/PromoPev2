@@ -82,6 +82,19 @@ DEFAULTS: dict[str, Any] = {
         "rows_to_model": 15,
         "cache_answers": True,
         "rag_top_k": 4,
+        # Questions one chat may ask; then a cost receipt and a New chat (0 = no limit).
+        "session_question_limit": 20,
+        # Model dollars the assistant may spend; past either cap the rules answer, $0
+        # (0 = no cap). The day and the month are the server's local calendar.
+        "daily_budget_usd": 1.0,
+        "monthly_budget_usd": 20.0,
+        # Answer with the rule planner first when it is sure; the model only otherwise.
+        "rules_first": True,
+        # How sure: the length of the question's words that name one tool (10 = a phrase
+        # such as "out of stock"; a lone "total" or "how much" goes to the model).
+        "rules_first_min_score": 10,
+        # Ready-made answers on the Playground's start screen, from the data, no model.
+        "faq_count": 10,
     },
 }
 
@@ -166,6 +179,12 @@ def validate(rules: dict[str, Any]) -> None:
     chat = rules["chat"]
     if not 50 <= int(chat["max_question_chars"]) <= 4000:
         raise ValueError("chat.max_question_chars must be 50..4000")
+    for name in ("session_question_limit", "rules_first_min_score", "faq_count"):
+        if int(chat[name]) < 0:
+            raise ValueError(f"chat.{name} cannot be negative")
+    for name in ("daily_budget_usd", "monthly_budget_usd"):
+        if float(chat[name]) < 0:
+            raise ValueError(f"chat.{name} cannot be negative")
 
 
 def ruleset(rules: dict[str, Any]) -> RuleSet:
@@ -182,6 +201,8 @@ def _coerce(current: Any, value: Any) -> Any:
         text = value.strip()
         if isinstance(current, bool):
             return text.lower() in {"1", "true", "yes", "on"}
+        if isinstance(current, float):
+            return float(text)
         if isinstance(current, int) or (current is None and text.isdigit()):
             return int(text)
         if isinstance(current, list):

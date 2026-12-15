@@ -180,6 +180,40 @@ class Memory:
                     ),
                 )
 
+    def spent_since(self, since: float) -> float:
+        """Model dollars spent on answers since a time (seconds since the epoch)."""
+        with _LOCK, self._db() as db:
+            row = db.execute(
+                "SELECT coalesce(sum(cost_usd), 0) FROM metrics WHERE at >= ?", (since,)
+            ).fetchone()
+        return float(row[0] or 0.0)
+
+    def session_usage(self, session: str) -> dict[str, Any]:
+        """What one chat has used: questions that count against its limit (a ready-made
+        FAQ answer and a refusal at the limit do not), model calls, tokens and cost."""
+        with _LOCK, self._db() as db:
+            row = db.execute(
+                "SELECT"
+                " coalesce(sum(CASE WHEN planner NOT IN ('faq', 'limit') THEN 1 ELSE 0 END), 0),"
+                " count(*),"
+                " coalesce(sum(model_calls), 0), coalesce(sum(input_tokens), 0),"
+                " coalesce(sum(output_tokens), 0), coalesce(sum(cost_usd), 0),"
+                " coalesce(sum(cache_hit), 0),"
+                " coalesce(sum(CASE WHEN model_calls = 0 AND planner != 'limit' THEN 1 ELSE 0 END), 0)"
+                " FROM metrics WHERE session = ?",
+                (session,),
+            ).fetchone()
+        return {
+            "asked": int(row[0]),
+            "answers": int(row[1]),
+            "model_calls": int(row[2]),
+            "input_tokens": int(row[3]),
+            "output_tokens": int(row[4]),
+            "cost_usd": round(float(row[5]), 6),
+            "cache_hits": int(row[6]),
+            "free_answers": int(row[7]),
+        }
+
     def dashboard(self, last: int = 500) -> dict[str, Any]:
         with _LOCK, self._db() as db:
             rows = [

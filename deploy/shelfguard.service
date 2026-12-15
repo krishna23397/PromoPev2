@@ -1,0 +1,35 @@
+# systemd unit for ShelfGuard on a Linux VM (see docs/DEPLOY_AZURE.md).
+# Copy to /etc/systemd/system/shelfguard.service, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now shelfguard
+#
+# One process serves the built app and the API on 127.0.0.1:8765; nginx in front adds
+# HTTPS and a login. The server has no login of its own: never open port 8765.
+
+[Unit]
+Description=ShelfGuard desk (app + API)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=shelfguard
+Group=shelfguard
+WorkingDirectory=/opt/shelfguard
+# Model settings (MODEL_PROVIDER, keys). Leave MODEL_PROVIDER empty to run without a model.
+EnvironmentFile=-/opt/shelfguard/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/shelfguard/.venv/bin/python demo/server.py \
+    --data-dir /opt/shelfguard/data/out \
+    --ui /opt/shelfguard/frontend/roizor-studio/dist \
+    --host 127.0.0.1 --port 8765
+Restart=on-failure
+RestartSec=5
+# Hardening: the service writes only inside its own folder
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+# No ProtectHome: .venv/bin/python links to the Python uv installed under ~shelfguard
+ReadWritePaths=/opt/shelfguard
+
+[Install]
+WantedBy=multi-user.target

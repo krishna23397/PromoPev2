@@ -106,6 +106,12 @@ _ID_TOOLS = (
 class Plan:
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     planner: str = "rules"
+    # How sure the rules are: the length of the question's words that named the first
+    # tool; an id or a follow-up is SURE; 0 when nothing matched and it fell to search.
+    score: int = 0
+
+
+SURE = 100
 
 
 def rule_plan(
@@ -116,7 +122,8 @@ def rule_plan(
         setter = re.match(r"\s*set\s+([\w.]+)\s*(?:=|to)?\s*(.+?)\s*$", text, re.I)
         if setter:
             return Plan(
-                [("set_rule", {"key": setter.group(1), "value": setter.group(2)})]
+                [("set_rule", {"key": setter.group(1), "value": setter.group(2)})],
+                score=SURE,
             )
     scored: list[tuple[int, str]] = []
     for tool in REGISTRY:
@@ -129,6 +136,7 @@ def rule_plan(
     calls: list[tuple[str, dict[str, Any]]] = [
         (name, dict(found)) for _score, name in scored[:2]
     ]
+    score = scored[0][0] if scored else 0
     # A named id beats a document search: "what does A29 say" wants A029's terms.
     by_id = next(
         (tool for kind, tool in _ID_TOOLS if kind in found),
@@ -136,6 +144,7 @@ def rule_plan(
     )
     if by_id and (not calls or calls[0][0] == "search"):
         calls = [(by_id, dict(found))]
+        score = SURE
     previous = BY_NAME.get(previous_tool)
     if (
         not calls
@@ -144,15 +153,16 @@ def rule_plan(
         and not previous.writes
         and _FOLLOW.search(text)
     ):
-        return Plan([(previous.name, dict(found))], "rules (follow-up)")
+        return Plan([(previous.name, dict(found))], "rules (follow-up)", SURE)
     if not calls:
         calls.append(("search", {"query": text}))
+        score = 0
     if calls[0][0] == "search":
         calls[0] = (
             "search",
             {"query": text, **{k: v for k, v in found.items() if k == "top_n"}},
         )
-    return Plan(calls, "rules")
+    return Plan(calls, "rules", score)
 
 
 class Step(BaseModel):
