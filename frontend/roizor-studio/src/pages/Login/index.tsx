@@ -11,7 +11,6 @@ import { Logo } from "@/components/studio/Logo";
 import { ThemeToggle } from "@/components/studio/IconRail";
 import { Icon } from "@/components/studio/Icon";
 import { MailIcon } from "@/lib/icons";
-import { navigate } from "@/lib/router";
 import { isEmail, signIn } from "@/lib/session";
 
 export default function LoginPage() {
@@ -27,10 +26,8 @@ export default function LoginPage() {
     setError(null);
     setBusy(true);
     // A short beat, as a real sign-in would take
-    window.setTimeout(() => {
-      signIn(email);
-      navigate("/", { replace: true });
-    }, 600);
+    // Signing in is enough: App sends you on to the page the sign-in was in the way of, or to the start
+    window.setTimeout(() => signIn(email), 600);
   };
 
   return (

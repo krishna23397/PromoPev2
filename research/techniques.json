@@ -94,5 +94,5 @@
     "model_calls": 20,
     "model_cost_usd": 0.030326
   },
-  "data_dir": "D:\\PromoPe\\data\\out"
+  "data_dir": "data/out"
 }

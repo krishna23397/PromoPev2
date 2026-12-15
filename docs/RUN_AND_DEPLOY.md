@@ -96,8 +96,7 @@ uv run python demo/server.py --data-dir data/out --ui frontend/roizor-studio/dis
 ```
 
 1. Open **http://127.0.0.1:8765/shelfguard**.
-2. Sign in with any email address. There is no password; the email only names your account in this browser.
-3. If you land on the Studio's "new" page after signing in, open `http://127.0.0.1:8765/shelfguard` again.
+2. Sign in with any email address. There is no password; the email only names your account in this browser. You come back to ShelfGuard.
 
 **Checks that take five minutes**
 
@@ -207,12 +206,21 @@ Open `https://YOUR.DNS.NAME/shelfguard`, enter the nginx user and password, then
 ### Updating, logs and backups
 
 ```bash
-sudo -iu shelfguard
-cd /opt/shelfguard && git pull && uv sync --all-extras
-cd frontend/roizor-studio && npm ci && npm run build && cd ../.. && exit
+sudo -iu shelfguard /opt/shelfguard/deploy/update.sh
 sudo systemctl restart shelfguard
 journalctl -u shelfguard -f          # logs
 ```
+
+Use the script, not a plain `git pull`. The app rewrites files that git tracks:
+`research/scorecard.md` on every run, and `usecase/rules.yaml` from the Rules page. A
+plain pull stops with "local changes would be overwritten". The script handles both:
+
+- **Results** are put back to the committed copy; the next run writes them again.
+- **Rules changed on this server are kept**, with the update's own rule changes merged in.
+  If both changed the same line, the server's file is kept and the update's is left beside
+  it as `usecase/rules.yaml.new`.
+- **Tools are checked first:** if Node.js is older than 20.19, or uv is missing, it stops
+  before changing anything.
 
 Back up `research/` (chat memory and results), `usecase/rules.yaml`, `runs/` and the data folder. Keep `.env` private. Run a single copy: the app keeps its state in files, so scale up to a bigger VM rather than out to several. More detail is in `docs/DEPLOY_AZURE.md`.
 

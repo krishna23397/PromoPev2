@@ -13,7 +13,7 @@ browser ──HTTPS──> nginx :443 (sign-in) ──> demo/server.py 127.0.0.1
 
 | Setting | Value |
 |---|---|
-| Image | Ubuntu Server 24.04 LTS |
+| Image | Ubuntu Server 22.04 or 24.04 LTS (uv installs the Python 3.12 the repo asks for) |
 | Size | Standard_B2s (2 vCPU, 4 GB) is enough for one team; B4ms for 1,000 retailers × 5 years |
 | Disk | 64 GB Premium SSD |
 | Inbound ports (NSG) | 443 and 80 from your users (80 only for the certificate); 22 from your own IP only |
@@ -87,12 +87,20 @@ sudo certbot --nginx -d YOUR.DNS.NAME       # HTTPS, renewed automatically
 ## Updating
 
 ```bash
-sudo -iu shelfguard
-cd /opt/shelfguard && git pull && uv sync --all-extras
-cd frontend/roizor-studio && npm ci && npm run build && cd ../..
-exit
+sudo -iu shelfguard /opt/shelfguard/deploy/update.sh
 sudo systemctl restart shelfguard
 ```
+
+Use the script, not a plain `git pull`. The app rewrites files that git tracks:
+`research/scorecard.md` on every run, and `usecase/rules.yaml` from the Rules page. A
+plain pull stops with "local changes would be overwritten". The script handles both:
+
+- **Results** are put back to the committed copy; the next run writes them again.
+- **Rules changed on this server are kept**, with the update's own rule changes merged in.
+  If both changed the same line, the server's file is kept and the update's is left beside
+  it as `usecase/rules.yaml.new`.
+- **Tools are checked first:** if Node.js is older than 20.19, or uv is missing, it stops
+  before changing anything.
 
 ## Operating notes
 

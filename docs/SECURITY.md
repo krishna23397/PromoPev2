@@ -25,13 +25,13 @@
 - The analyst agent cannot change a finding. It can only add a brief and a disagreement flag.
 - When the model reads a missing agreement term (`shelfguard/llm_extract.py`), it must name a line that exists in the document. The value is then read from that line by the same parsers the rules use; a model value the line does not carry is thrown away. If nothing usable is found, the deductions on that agreement go to REVIEW DATA.
 
-## The chat (Ask and Inspect ShelfGuard)
+## The chat (Ask ShelfGuard, and its technical mode in the API)
 
 | Layer | What it does |
 | --- | --- |
 | Input guard | Refuses questions over `chat.max_question_chars`, questions about the key, secrets or credentials, prompt-injection phrasing, file paths outside the data, and destructive verbs (drop, delete, truncate) |
-| Tool registry | 26 tools, each marked `ask`, `inspect` or both. The model cannot call a tool outside its mode |
-| One writer | `set_rule` is the only tool that writes. It is in Inspect only, it validates the key and the value, and it writes only `usecase/rules.yaml` |
+| Tool registry | 27 tools, each marked `ask`, `inspect` or both. The model cannot call a tool outside its mode |
+| One writer | `set_rule` is the only tool that writes. It is in `inspect` mode only (the API, not the app's chat), it validates the key and the value, and it writes only `usecase/rules.yaml` |
 | Argument checks | IDs must match their format (`A000` or `A0000`, `S000`, `R00`, `D000`, `FE00`, `YYYY-MM`). Text arguments are capped in length (a SQL query at 2,000 characters). Text arguments that look like an attack are dropped |
 | File allow-list | Tools read only the data files listed in `ALLOWED_FILES` |
 | Read-only SQL | `query_data` (`shelfguard/assistant/sql.py`) accepts exactly one SELECT statement. DuckDB runs with file and network access off and its settings locked, so a query cannot read a file, load an extension or change a limit. The `_key` folder is refused by name. Each query stops after 5 s, returns at most 200 rows, and uses at most 512 MB and 2 threads |

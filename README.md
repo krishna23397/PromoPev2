@@ -1,4 +1,6 @@
-# Gradient starter
+# ShelfGuard: recover unearned promotion deductions
+
+Built on the Gradient starter (statement 3, CPG).
 
 **Evaluating ShelfGuard?** Start with [docs/RUN_AND_DEPLOY.md](docs/RUN_AND_DEPLOY.md) (run it locally or on Azure, AWS or Google Cloud) and [docs/FEATURES.md](docs/FEATURES.md) (every feature, frontend and backend).
 

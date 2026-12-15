@@ -33,7 +33,7 @@ question
 | Token optimization | Tool rows go to the model as compact CSV, capped at `chat.rows_to_model` (15). The LLM matcher sends one compact catalog line per agreement and batches 10 lines per call per retailer. `max_tokens` is sized to the batch |
 | AI metrics dashboard | The desk's **AI metrics** panel (`/api/metrics`) shows answers, p50 and p95 latency, cache hit rate, model calls, tokens, cost, refused and ungrounded answers, tool calls and recent answers. `/api/trace/<id>` returns one answer's spans |
 | Caching | Two layers. The answer cache (sqlite) is keyed by versions, so a data or rules change invalidates it. The tool-result cache (in-process, LRU of 256) works the same way. The RAG index is cached per data version |
-| Tool registry with boundaries | `assistant/tools.py`: 26 tools, each with a name, mode, description, typed args and a `writes` flag. `catalog(mode)` is the only list the model sees |
+| Tool registry with boundaries | `assistant/tools.py`: 27 tools, each with a name, mode, description, typed args and a `writes` flag. `catalog(mode)` is the only list the model sees |
 | Observability | Every answer carries a trace ID, spans with milliseconds, the tools called, guard events, versions and cost. Pipeline runs write `runs/*.json` and `runs/spend.csv` |
 | Versioning | `planner-v5`, `match-v3`, `extract-v1` and the judge prompt version; `tools-v11`; a rules hash; a data hash. All of them appear on every answer and in the cache keys |
 | Production grade | Fallbacks everywhere: model error → rule planner or rule brief; budget hit → stop and report; an invalid model ID → discarded and counted. Typed with pydantic, strict mypy on blocks and tests, and 282 tests |
@@ -69,7 +69,7 @@ Each task can use its own deployment. A setting prefixed with the task overrides
 |---|---|---|---|
 | Investigation agent | `AGENT_` | `check_proof` (`model_role: agent` in usecase.yaml) | main: gpt-6.2-sol |
 | Deduction matching | `MATCH_` | `match_deductions` with llm / cascade (`model_role: match`) | gpt-6-luna |
-| Ask / Inspect assistant | `CHAT_` | the desk's chat | main: gpt-6.2-sol |
+| Ask ShelfGuard (and its `inspect` mode) | `CHAT_` | the desk's chat | main: gpt-6.2-sol |
 | Benchmark judge | `JUDGE_` | `research/benchmark.py` | main: gpt-6.2-sol |
 
 A task on another model needs its own price line (`MATCH_MODEL_PRICE_PER_MTOK=0.10,0.50`); without one its cost is flagged, not counted at the main model's price.

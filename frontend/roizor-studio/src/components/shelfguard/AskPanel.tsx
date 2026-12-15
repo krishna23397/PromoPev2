@@ -1,6 +1,6 @@
 /*
  * Ask ShelfGuard as a slide-over: the same assistant as its page (Chat.tsx), opened from the top bar over whatever page
- * is on screen, so a question never takes you away from the line you are looking at. Ask and Inspect share their
+ * is on screen, so a question never takes you away from the line you are looking at. It shares its
  * conversations with the full pages for the whole visit.
  *
  * A modal <dialog>: it sits in the top layer, keeps the focus inside, closes on Escape or a press on the dimmed page,

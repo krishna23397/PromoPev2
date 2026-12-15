@@ -1,5 +1,5 @@
 {
-  "data_dir": "D:\\PromoPe\\data\\out",
+  "data_dir": "data/out",
   "deductions": 600,
   "machine": {
     "python": "3.12.10",
@@ -215,7 +215,7 @@
     "model": "azure:gpt-6.2-sol",
     "prompt_version": "judge-v1"
   },
-  "misses_folder": "D:\\PromoPe\\research\\misses",
+  "misses_folder": "research/misses",
   "best": "normalized (chosen)",
   "repeats": [
     {

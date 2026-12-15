@@ -26,10 +26,11 @@ make ui DATA_DIR=data/out     # open http://127.0.0.1:8765
   accuracy, latency, CPU, memory and cost per method, and how each one fails.
 - **AI metrics** shows the chat's latency, cache hit rate, model calls, tokens, cost, and
   refused and ungrounded answers.
-- **Ask ShelfGuard** (business) and **Inspect ShelfGuard** (how it is built) is a chat with
-  suggested questions, charts, tables, the tools each answer called, and citations.
-  Inspect can change a rule (`set data_quality.gate true`). Tick **model** to plan with the
-  model from `.env`; without it, a keyword planner answers with zero model calls.
+- **Ask ShelfGuard** is a chat with ready-made answers, charts, tables, the tools each
+  answer called, and citations. Its technical mode (`"mode": "inspect"` on `POST /api/chat`)
+  answers how it is built and can change a rule (`set data_quality.gate true`); the app
+  changes rules on the **Rules** page. Tick **model** to plan with the model from `.env`;
+  without it, a keyword planner answers with zero model calls.
 - Settings in `usecase/rules.yaml` are applied to every run from the desk.
 
 Anything that helps you show your use case: a Streamlit or Gradio app, a notebook,

@@ -29,6 +29,16 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SAVED = HERE / "techniques.json"
 
+
+def shown_path(path: Path) -> str:
+    """A path as saved in a committed report: from the repo root, with forward slashes, so no machine's folders show."""
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(HERE.parent).as_posix()
+    except ValueError:
+        return Path(path).as_posix()
+
+
 # --- rerank -------------------------------------------------------------------
 
 # Questions a person asks of the documents, with the file that answers them.
@@ -586,7 +596,7 @@ def run_all(data_dir: Path, with_model: bool = False) -> dict[str, Any]:
     }
     if with_model:
         trials = model_trials(data_dir)
-        trials["data_dir"] = str(data_dir)
+        trials["data_dir"] = shown_path(data_dir)
         SAVED.write_text(json.dumps(trials, indent=2) + "\n", encoding="utf-8")
     return report
 

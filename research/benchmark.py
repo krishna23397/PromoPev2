@@ -34,6 +34,17 @@ from shelfguard.notes import strip_injection
 from shelfguard.rules import decide_all
 
 HERE = Path(__file__).resolve().parent
+
+
+def shown_path(path: Path) -> str:
+    """A path as saved in a committed report: from the repo root, with forward slashes, so no machine's folders show."""
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(HERE.parent).as_posix()
+    except ValueError:
+        return Path(path).as_posix()
+
+
 LIMIT_DEFAULT = 200_000
 
 
@@ -322,7 +333,7 @@ def run(data_dir: Path, *, with_model: bool, out_dir: Path | None = None) -> dic
         )
 
     report = {
-        "data_dir": str(data_dir),
+        "data_dir": shown_path(data_dir),
         "deductions": len(deductions),
         "machine": {
             "python": platform.python_version(),
@@ -334,7 +345,7 @@ def run(data_dir: Path, *, with_model: bool, out_dir: Path | None = None) -> dic
         "recovery": recovery,
         "llm_usage": llm_usage,
         "judge": judge_usage,
-        "misses_folder": str(folder),
+        "misses_folder": shown_path(folder),
         "best": _best(methods),
     }
     (HERE / "benchmark.json").write_text(
