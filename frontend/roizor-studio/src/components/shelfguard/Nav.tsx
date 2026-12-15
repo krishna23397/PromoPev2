@@ -25,7 +25,6 @@ import {
   PlayIcon,
   ReceiptIcon,
   RotateCcwIcon,
-  ScanSearchIcon,
   ScrollTextIcon,
   ShieldAlertIcon,
   SlidersHorizontalIcon,
@@ -52,7 +51,6 @@ export const SECTIONS: Record<SectionId, { label: string; icon: IconData; group:
   research: { label: "Research & proof", icon: MicroscopeIcon, group: "prove", title: "Research & proof" },
   metrics: { label: "AI metrics", icon: ChartColumnIcon, group: "prove", title: "AI metrics" },
   ask: { label: "Ask ShelfGuard", icon: MessageCircleQuestionIcon, group: null, title: "Playground" },
-  inspect: { label: "Inspect ShelfGuard", icon: ScanSearchIcon, group: null, title: "Playground" },
 };
 
 export type Counts = Partial<Record<SectionId, { value: number; tone?: "danger" }>>;

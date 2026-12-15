@@ -19,14 +19,6 @@ bedrock = [
 ]
 
 [dependency-groups]
-databases = [
-    "boto3>=1.35",
-    "google-cloud-bigquery>=3.25",
-    "psycopg[binary]>=3.2",
-    "pymssql>=2.3",
-    "pymysql>=1.1",
-    "snowflake-connector-python>=3.12",
-]
 dev = [
     "mypy>=1.11",
     "pytest>=8.1",
@@ -38,8 +30,9 @@ dev = [
 [tool.uv]
 # This repo is run from its own folder, not installed as a package.
 package = false
-# The database drivers come with every sync, so a run can read from a connector (shelfguard/dbimport.py)
-default-groups = ["dev", "databases"]
+# No database drivers are installed with the project, so a sync never changes anyone's setup
+# beyond what ShelfGuard needs. A database connector names the driver to install by hand.
+default-groups = ["dev"]
 
 [tool.ruff]
 line-length = 88

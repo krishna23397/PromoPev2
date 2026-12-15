@@ -15,12 +15,12 @@ import { TextField } from "@/components/ui/text-field";
 import { ThinkingLoader } from "@/components/ui/thinking-loader";
 import { ToolCallCard } from "@/components/ui/tool-call-card";
 import { Icon } from "@/components/studio/Icon";
-import { CpuIcon, DatabaseZapIcon, FileTextIcon, FilterIcon, HandCoinsIcon, HistoryIcon, MessageCircleQuestionIcon, PackageIcon, PlusIcon, ScanSearchIcon, SendIcon, ShieldAlertIcon, ShieldCheckIcon, SlidersHorizontalIcon, SparklesIcon, StoreIcon, TrashIcon, UsersIcon, type IconData } from "@/lib/icons";
+import { FileTextIcon, FilterIcon, HandCoinsIcon, HistoryIcon, MessageCircleQuestionIcon, PackageIcon, PlusIcon, ScanSearchIcon, SendIcon, ShieldAlertIcon, SparklesIcon, StoreIcon, TrashIcon, UsersIcon, type IconData } from "@/lib/icons";
 import { api, higher, humanize, lower, modelName, refreshAll, useApi, type ChatAnswer, type Level, type ModelLabels } from "@/lib/shelfguard";
 import { getScope, scopeBody } from "@/lib/scope";
 import { BarChart, DataTable, Scatter } from "./parts";
 
-type Mode = "ask" | "inspect";
+type Mode = "ask";
 
 /**
  * The starter questions, grouped by what a CPG trade-marketing team looks after. The wording of each question is
@@ -32,12 +32,6 @@ const SUGGEST: Record<Mode, { title: string; icon: IconData; questions: string[]
     { title: "Deductions & disputes", icon: HandCoinsIcon, questions: ["Retailers which have partial dispute amount", "Dispute summary", "What needs a person?"] },
     { title: "On-shelf & sell-through", icon: PackageIcon, questions: ["Shops having more out of stock", "Plot sales vs store visits"] },
     { title: "Field execution", icon: UsersIcon, questions: ["Which field executive has the best store visit", "Which stores have the fewest store visits?"] },
-  ],
-  inspect: [
-    { title: "Deduction rules", icon: SlidersHorizontalIcon, questions: ["In what rules is this solution running?", "set data_quality.gate true"] },
-    { title: "Data health", icon: DatabaseZapIcon, questions: ["How is data quality looking for this data?", "Which amendments don't have all the mandatory fields?", "Is all the data connected correctly?", "How is weekly sales data used?"] },
-    { title: "AI & cost", icon: CpuIcon, questions: ["What is the model cost?", "Which is the best technique?", "Where is it agentic, and why not plain Python?"] },
-    { title: "Security", icon: ShieldCheckIcon, questions: ["What are the security policies?"] },
   ],
 };
 
@@ -65,10 +59,6 @@ const WELCOME: Record<Mode, { title: string; text: string }> = {
   ask: {
     title: "What would you like to know about your promotions?",
     text: "Ask about promotion compliance in store, retailer deductions and disputes, out-of-stocks and sell-through, across your retailers, stores and field reps. Every answer is worked out from your data and shows where each number comes from.",
-  },
-  inspect: {
-    title: "See how ShelfGuard reaches its decisions",
-    text: "Look at the rules it uses to judge each deduction, how complete your retailer, store and sales data is, which agreements are missing terms, what the AI costs, and how your data is kept safe.",
   },
 };
 

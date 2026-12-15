@@ -37,20 +37,16 @@ export function ScopeBar({ count }: { count?: { shown: number; total: number } }
   const on = !isEverything(scope);
   return (
     <div className="sg-scope" role="group" aria-label="Filter: retailers and time frame" data-active={on || undefined}>
-      <span className="sg-scope__label">
-        <Icon icon={FilterIcon} size={14} />
-        Filter
-      </span>
-      <RetailerPicker retailers={choices.data?.retailers ?? []} chosen={scope.retailers} names={names} />
-      <PeriodPicker months={choices.data?.months ?? []} last={choices.data?.last ?? ""} />
+      {count && on && (
+        <span className="small muted sg-scope__count" aria-live="polite">{`${num(count.shown)} of ${num(count.total)} lines`}</span>
+      )}
       {on && (
         <Button variant="ghost" size="sm" icon={<Icon icon={XIcon} />} onClick={clearScope}>
           Clear
         </Button>
       )}
-      {count && on && (
-        <span className="small muted sg-scope__count" aria-live="polite">{`${num(count.shown)} of ${num(count.total)} lines`}</span>
-      )}
+      <RetailerPicker retailers={choices.data?.retailers ?? []} chosen={scope.retailers} names={names} />
+      <PeriodPicker months={choices.data?.months ?? []} last={choices.data?.last ?? ""} />
     </div>
   );
 }
@@ -83,11 +79,11 @@ function RetailerPicker({ retailers, chosen, names }: { retailers: ScopeRetailer
   };
   return (
     <span className="sg-scope__pick">
-      <Button variant={chosen.length ? "secondary" : "ghost"} size="sm" icon={<Icon icon={StoreIcon} />} aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? setOpen(false) : begin())}>
+      <Button variant="secondary" size="sm" icon={<Icon icon={StoreIcon} />} aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? setOpen(false) : begin())}>
         {retailerText({ retailers: chosen, from: "", to: "" }, names)}
         <Icon icon={ChevronDownIcon} size={14} />
       </Button>
-      <Popover open={open} onClose={() => setOpen(false)} title="Retailers" description={`${num(retailers.length)} in the data, biggest deductions first`} width={400}>
+      <Popover open={open} onClose={() => setOpen(false)} title="Retailers" description={`${num(retailers.length)} in the data, biggest deductions first`} width={400} align="end">
         <div className="sg-scope__panel">
           <TextField size="sm" placeholder="Search a name or id" value={q} onChange={(e) => setQ(e.target.value)} prefix={<Icon icon={SearchIcon} size={14} />} clearable onClear={() => setQ("")} aria-label="Search retailers" />
           <div className="sg-scope__tools small">
@@ -153,14 +149,13 @@ function PeriodPicker({ months, last }: { months: string[]; last: string }) {
     setScope(span);
     setOpen(false);
   };
-  const on = !!(scope.from || scope.to);
   return (
     <span className="sg-scope__pick">
-      <Button variant={on ? "secondary" : "ghost"} size="sm" icon={<Icon icon={CalendarIcon} />} aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? setOpen(false) : begin())}>
+      <Button variant="secondary" size="sm" icon={<Icon icon={CalendarIcon} />} aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? setOpen(false) : begin())}>
         {spanText(scope)}
         <Icon icon={ChevronDownIcon} size={14} />
       </Button>
-      <Popover open={open} onClose={() => setOpen(false)} title="Time frame" description={last ? `By the deduction's month; the latest month with data is ${monthName(last)}` : "By the deduction's month"} width={340}>
+      <Popover open={open} onClose={() => setOpen(false)} title="Time frame" description={last ? `By the deduction's month; the latest month with data is ${monthName(last)}` : "By the deduction's month"} width={340} align="end">
         <div className="sg-scope__panel">
           <div className="sg-scope__presets" role="radiogroup" aria-label="Time frame">
             {options.map((o) => (

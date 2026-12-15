@@ -17,8 +17,9 @@ and an optional one-row table gives what meta.json gives:
 
 An S3 connector holds the files themselves: its prefix is copied as it is.
 
-Drivers: psycopg (PostgreSQL), PyMySQL, pymssql (SQL Server), the Snowflake
-connector, google-cloud-bigquery and boto3, in the `databases` dependency group.
+Drivers are not installed with the project (a sync would change everyone's setup).
+A database connector needs its own driver, installed by hand on the computer that
+runs it: the message below names the package. A folder connector needs none.
 """
 
 from __future__ import annotations
@@ -51,6 +52,15 @@ DRIVERS = {
     "bigquery": ("google.cloud.bigquery", "BigQuery"),
     "s3": ("boto3", "Amazon S3"),
 }
+# The package that holds each driver, for the message when it is missing
+PACKAGES = {
+    "postgres": "psycopg[binary]",
+    "mysql": "pymysql",
+    "sqlserver": "pymssql",
+    "snowflake": "snowflake-connector-python",
+    "bigquery": "google-cloud-bigquery",
+    "s3": "boto3",
+}
 
 Log = Callable[[str], None]
 
@@ -65,7 +75,9 @@ def _driver(kind: str) -> Any:
         return importlib.import_module(module)
     except ImportError:
         raise ImportFailed(
-            f"The {label} driver is not installed. Run: python -m uv sync"
+            f"The {label} driver is not installed with ShelfGuard. To read from "
+            f"{label} on this computer, install it first: "
+            f'python -m uv pip install "{PACKAGES[kind]}"'
         ) from None
 
 

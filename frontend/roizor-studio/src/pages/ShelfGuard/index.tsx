@@ -29,7 +29,6 @@ import { AgreementsView } from "@/components/shelfguard/Agreements";
 import { QualityView, RulesView } from "@/components/shelfguard/DataRules";
 import { VisitsView } from "@/components/shelfguard/Visits";
 import { MetricsView, ResearchView, RunView } from "@/components/shelfguard/Prove";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ChatView } from "@/components/shelfguard/Chat";
 import { AskPanel } from "@/components/shelfguard/AskPanel";
 import { ErrorBox } from "@/components/shelfguard/parts";
@@ -57,7 +56,7 @@ const MENU_MIN_PX = 200;
 /** The ShelfGuard menu as a strip of icons, on the pages the rail leads to (Configure, KPIs) */
 const MENU_COMPACT_PX = 60;
 /** The pages the master filter applies to: every page that reads deductions, deals, visits or KPIs, the chat and runs */
-const SCOPED = new Set(["overview", "analyst", "review-data", "deductions", "disputes", "agreements", "visits", "kpis", "run", "ask", "inspect"]);
+const SCOPED = new Set(["overview", "analyst", "review-data", "deductions", "disputes", "agreements", "visits", "kpis", "run", "ask"]);
 const pct = (px: number) => Math.round((px / Math.max(720, window.innerWidth - 24)) * 1000) / 10;
 
 export default function ShelfGuardPage({ path }: { path: string }) {
@@ -68,7 +67,7 @@ export default function ShelfGuardPage({ path }: { path: string }) {
   // The menu that leads to the page opens; the other shrinks. On ShelfGuard's own pages the rail closes to icons; on
   // the pages the rail leads to (Configure, KPIs) it opens with names and the ShelfGuard menu shrinks to icons. The
   // rail's toggle still works, until the next move between the two kinds of page
-  const railPage = section === "kpis" || section === "configure" || section === "ask" || section === "inspect";
+  const railPage = section === "kpis" || section === "configure" || section === "ask";
   // The ShelfGuard menu's tile opens or shrinks it, and the rail does the opposite; the rail's own toggle still works.
   // Both go back to the page's choice on the next move between the two kinds of page
   const [pick, setPick] = useState<{ railPage: boolean; menuCompact?: boolean; railOpen?: boolean } | null>(null);
@@ -140,7 +139,7 @@ export default function ShelfGuardPage({ path }: { path: string }) {
   /** ROIzor's rail: the Optimization studio is the Studio's home; other places open their own route */
   const onRail = (r: RailId) => (railRoutes[r] ? navigate(railRoutes[r]) : r === "optimization" && navigate("/"));
 
-  const chat = section === "ask" || section === "inspect";
+  const chat = section === "ask";
   const body = (() => {
     switch (section) {
       case "overview":
@@ -170,31 +169,18 @@ export default function ShelfGuardPage({ path }: { path: string }) {
       case "metrics":
         return <MetricsView />;
       case "ask":
-      case "inspect":
-        return <ChatView key={section} mode={section} />;
+        return <ChatView key={section} mode="ask" />;
     }
   })();
 
   const head = (
     <header className={chat ? "view__head sg-playhead" : "view__head"}>
       <div className="view__title">
-        {/* The Playground's tabs say where you are; its title stays for screen readers */}
+        {/* The Playground's title stays for screen readers; its start screen says what it is */}
         <h1 id="sg-title" className={chat ? "sr-only" : undefined}>{s.title}</h1>
       </div>
-      {chat && (
-        // The Playground's two assistants, as tabs: each has its own address, so a link can open either
-        <SegmentedControl<"ask" | "inspect">
-          kind="tabs"
-          className="sg-playtabs"
-          aria-label="Assistant"
-          value={section}
-          onChange={(m) => navigate(sectionPath(m))}
-          options={[
-            { value: "ask", label: "Ask ShelfGuard" },
-            { value: "inspect", label: "Inspect ShelfGuard" },
-          ]}
-        />
-      )}
+      {/* The master filter, in the title row's right corner */}
+      {SCOPED.has(section) && <ScopeBar count={!chat && o ? { shown: o.deductions, total: o.all_deductions ?? o.deductions } : undefined} />}
     </header>
   );
 
@@ -263,7 +249,6 @@ export default function ShelfGuardPage({ path }: { path: string }) {
                     <div className="sg-chatframe__head">
                       <div className="view__inner">
                         {head}
-                        <ScopeBar />
                       </div>
                     </div>
                     {body}
@@ -274,7 +259,6 @@ export default function ShelfGuardPage({ path }: { path: string }) {
                   <ScrollArea className="view">
                     <div className="view__inner">
                       {head}
-                      {SCOPED.has(section) && <ScopeBar count={o ? { shown: o.deductions, total: o.all_deductions ?? o.deductions } : undefined} />}
                       {runError && <ErrorBox error={runError} />}
                       {ov.error && section !== "overview" && !o && <ErrorBox error={ov.error} />}
                       {body}

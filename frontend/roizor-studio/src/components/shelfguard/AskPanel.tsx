@@ -6,22 +6,18 @@
  * A modal <dialog>: it sits in the top layer, keeps the focus inside, closes on Escape or a press on the dimmed page,
  * and gives the focus back to the button that opened it.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Icon } from "@/components/studio/Icon";
 import { ArrowRightIcon, MessageCircleQuestionIcon, XIcon } from "@/lib/icons";
 import { navigate } from "@/lib/router";
 import { sectionPath } from "@/lib/shelfguard";
 import { ChatView } from "./Chat";
 
-type Mode = "ask" | "inspect";
-
 export function AskPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [mode, setMode] = useState<Mode>("ask");
 
   useEffect(() => {
     const d = ref.current;
@@ -49,23 +45,13 @@ export function AskPanel({ open, onClose }: { open: boolean; onClose: () => void
             <span className="sg-ask__tile" aria-hidden>
               <Icon icon={MessageCircleQuestionIcon} size={16} />
             </span>
-            <h2 id="sg-ask-title">{mode === "ask" ? "Ask ShelfGuard" : "Inspect ShelfGuard"}</h2>
+            <h2 id="sg-ask-title">Ask ShelfGuard</h2>
           </span>
           <span className="label-row">
-            <SegmentedControl<Mode>
-              size="sm"
-              aria-label="What to ask about"
-              value={mode}
-              onChange={setMode}
-              options={[
-                { value: "ask", label: "The business" },
-                { value: "inspect", label: "How it works" },
-              ]}
-            />
             <IconButton variant="ghost" size="sm" icon={XIcon} label="Close" onClick={onClose} />
           </span>
         </header>
-        {open && <ChatView key={mode} mode={mode} />}
+        {open && <ChatView mode="ask" />}
         <footer className="sg-ask__foot">
           <Button
             variant="ghost"
@@ -73,7 +59,7 @@ export function AskPanel({ open, onClose }: { open: boolean; onClose: () => void
             icon={<Icon icon={ArrowRightIcon} />}
             onClick={() => {
               onClose();
-              navigate(sectionPath(mode));
+              navigate(sectionPath("ask"));
             }}
           >
             Open as a full page

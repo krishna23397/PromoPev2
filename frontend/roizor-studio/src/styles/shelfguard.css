@@ -456,12 +456,10 @@
 .sg-a h3 .sg-a__by { margin-left: auto; font-weight: 500; }
 
 /* The master filter: one row over the page – retailers, time frame, Clear, and the lines it holds. Tinted while on */
-.sg-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 8px; border-radius: 12px; background: var(--details-bg); box-shadow: inset 0 0 0 1px var(--page-line); }
-.sg-scope[data-active] { background: var(--rail-active-bg); }
-.sg-scope__label { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--page-muted); }
+.sg-scope { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px 8px; margin-left: auto; }
 .sg-scope__pick { position: relative; display: inline-flex; }
 .sg-scope__pick .ui-button__label { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sg-scope__count { margin-left: auto; padding-right: 4px; font-variant-numeric: tabular-nums; }
+.sg-scope__count { padding: 0 4px; font-variant-numeric: tabular-nums; }
 .sg-scope__panel { display: grid; gap: 10px; min-width: 0; }
 .sg-scope__tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .sg-scope__tools .muted { margin-left: auto; }
@@ -474,7 +472,6 @@
 .sg-scope__presets { display: grid; gap: 2px; }
 .sg-scope__months { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .sg-scope__foot { display: flex; justify-content: flex-end; gap: 8px; }
-.view__inner > .sg-scope { margin: 2px 0 4px; }
 
 /* Full-width lists: one card, one scrollbar (the page's). The table's header sticks to the top of the page as it
    scrolls; nothing inside scrolls on its own, so there is no second scrollbar to flicker */
@@ -501,3 +498,7 @@
 .sg-side .sg-detail { padding: 0 24px 28px; border-radius: 0; box-shadow: none; background: transparent; }
 .sg-side .sg-detail .sg-dhead { margin: 0 -24px; padding: 16px 24px 14px; border-radius: 0; }
 .sg-side .sg-skel.sg-detail { padding: 20px 24px; }
+
+/* The filter sits in the title row: the title on the left, the filter in the right corner */
+.view__head:has(> .sg-scope) { align-items: center; }
+.sg-playhead > .sg-scope { grid-column: 3; justify-self: end; }

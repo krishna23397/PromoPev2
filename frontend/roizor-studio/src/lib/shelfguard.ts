@@ -679,8 +679,7 @@ export type SectionId =
   | "run"
   | "research"
   | "metrics"
-  | "ask"
-  | "inspect";
+  | "ask";
 
 export type NavGroupId = "recover" | "data" | "prove";
 export const NAV_GROUPS: { id: NavGroupId; title: string }[] = [
@@ -756,7 +755,9 @@ export function useMenuOrder() {
 /** /shelfguard/<section>/<id> */
 export function parsePath(path: string): { section: SectionId; id: string | null } {
   const [, , section, id] = path.split("/");
-  const known: SectionId[] = ["overview", "kpis", "configure", "analyst", "review-data", "deductions", "disputes", "agreements", "visits", "quality", "rules", "run", "research", "metrics", "ask", "inspect"];
+  const known: SectionId[] = ["overview", "kpis", "configure", "analyst", "review-data", "deductions", "disputes", "agreements", "visits", "quality", "rules", "run", "research", "metrics", "ask"];
+  // Inspect ShelfGuard was taken out: an old link to it opens Ask ShelfGuard
+  if (section === "inspect") return { section: "ask", id: null };
   return { section: known.includes(section as SectionId) ? (section as SectionId) : "overview", id: id ? decodeURIComponent(id) : null };
 }
 export const sectionPath = (section: SectionId, id?: string | null) => `/shelfguard/${section}${id ? `/${encodeURIComponent(id)}` : ""}`;
