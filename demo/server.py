@@ -39,6 +39,16 @@ from shelfguard.agreements import (  # noqa: E402
 from shelfguard.csvdata import load_deductions, load_visits, read_rows  # noqa: E402
 from shelfguard.matching import extract_codes  # noqa: E402
 from shelfguard.notes import store_complies, strip_injection  # noqa: E402
+from shelfguard.scope import (  # noqa: E402
+    EVERYTHING,
+    Buckets,
+    Scope,
+    from_payload,
+    from_query,
+    merge_results,
+    month_of,
+    slice_folder,
+)
 
 PAGE = Path(__file__).with_name("index.html")
 LOGO = Path(__file__).with_name("logo-roizor.svg")
@@ -59,123 +69,108 @@ DEFAULTS: dict[str, Any] = {
     "agent_step_cap": 6,
     "use_model": False,
     "data_quality_gate": False,
+    # The master filter for a run: {retailers, from, to}; None runs everything.
+    "scope": None,
 }
 
-REASON_TITLES = {
-    "wrong_stores": "Wrong shop",
-    "duplicate": "Charged twice",
-    "outside_dates": "Outside the dates",
-    "below_compliance": "Offer not kept",
-    "over_fee": "Took too much",
-}
+# The finding rules of the statement, in the order it checks them: the first rule that
+# applies decides. Each has the statement's own name, the finding and reason it writes
+# to the answer key, and what it means for the money.
+RULES = [
+    {
+        "key": "no_agreement",
+        "title": "No agreement",
+        "finding": "no_agreement",
+        "reason": "",
+        "outcome": "to the analyst",
+    },
+    {
+        "key": "duplicate",
+        "title": "Duplicate",
+        "finding": "invalid",
+        "reason": "duplicate",
+        "outcome": "invalid, full amount",
+    },
+    {
+        "key": "outside_dates",
+        "title": "Outside dates",
+        "finding": "invalid",
+        "reason": "outside_dates",
+        "outcome": "invalid, full amount",
+    },
+    {
+        "key": "wrong_stores",
+        "title": "Wrong stores",
+        "finding": "invalid",
+        "reason": "wrong_stores",
+        "outcome": "invalid, full amount",
+    },
+    {
+        "key": "insufficient_evidence",
+        "title": "Insufficient evidence",
+        "finding": "insufficient_evidence",
+        "reason": "",
+        "outcome": "to the analyst",
+    },
+    {
+        "key": "below_compliance",
+        "title": "Below compliance",
+        "finding": "invalid",
+        "reason": "below_compliance",
+        "outcome": "invalid, full amount",
+    },
+    {
+        "key": "over_fee",
+        "title": "Over fee",
+        "finding": "partial",
+        "reason": "over_fee",
+        "outcome": "partial, the deduction minus the fee",
+    },
+]
+# The cases the statement says the data must plant, by their answer-key tag.
 TAG_TITLES = {
-    "amended": "Deal changed by an amendment",
-    "duplicate": "Same month charged twice",
-    "missing_visits": "Too few shops visited",
-    "notes_contradict": "Rep note contradicts the checkbox",
-    "two_promotions": "One bill, two deals",
+    "duplicate": "Duplicate",
+    "two_promotions": "Two promotions",
+    "missing_visits": "Missing visits",
+    "notes_contradict": "Notes contradict",
+    "amended": "Amended",
+}
+TAG_NOTES = {
+    "duplicate": "The same promotion is deducted twice",
+    "two_promotions": "One deduction covers two agreements",
+    "missing_visits": "Few or no visit reports for some stores",
+    "notes_contradict": "The rep's notes contradict the checkbox",
+    "amended": "An amendment changes the dates, stores or fee",
 }
 
 
 def _cases() -> list[dict[str, Any]]:
+    """The findings of the statement, and nothing else: rules 1 to 7, then valid."""
+
     cases: list[dict[str, Any]] = [
         {"key": "", "group": "", "title": "All lines", "test": lambda row: True}
     ]
-    for reason, title in REASON_TITLES.items():
+    for number, rule in enumerate(RULES, 1):
         cases.append(
             {
-                "key": f"filed_{reason}",
-                "group": "Filed automatically",
-                "title": title,
-                "test": lambda row, r=reason: (
-                    row["reason"] == r and row["route"] == "auto_filed"
+                "key": rule["key"],
+                "group": "Finding",
+                "title": rule["title"],
+                "note": f"Rule {number} · {rule['outcome']}",
+                "test": lambda row, f=rule["finding"], r=rule["reason"]: (
+                    row["finding"] == f and row["reason"] == r
                 ),
             }
         )
-    for reason, title in REASON_TITLES.items():
-        cases.append(
-            {
-                "key": f"analyst_{reason}",
-                "group": "Needs a person",
-                "title": f"{title}, over the limit",
-                "test": lambda row, r=reason: (
-                    row["reason"] == r and row["route"] == "analyst"
-                ),
-            }
-        )
-    cases += [
-        {
-            "key": "insufficient",
-            "group": "Needs a person",
-            "title": "Too few visits",
-            "test": lambda row: row["finding"] == "insufficient_evidence",
-        },
-        {
-            "key": "no_agreement",
-            "group": "Needs a person",
-            "title": "No such deal",
-            "test": lambda row: row["finding"] == "no_agreement",
-        },
-        {
-            "key": "review_data",
-            "group": "Needs a person",
-            "title": "REVIEW DATA (gate held it)",
-            "test": lambda row: row["route"] == "review_data",
-        },
-        {
-            "key": "dq_flag",
-            "group": "Data quality",
-            "title": "Rests on data with an issue",
-            "test": lambda row: bool(row.get("data_quality")),
-        },
-        {
-            "key": "sales_signal",
-            "group": "Data quality",
-            "title": "Sales contradict the visits",
-            "test": lambda row: any(
-                s.startswith("sales_") or s.startswith("no_sales")
-                for s in row.get("signals", [])
-            ),
-        },
-        {
-            "key": "agent_flag",
-            "group": "Data quality",
-            "title": "Agent disagrees with the rule",
-            "test": lambda row: any(
-                s.startswith("agent_disagrees") for s in row.get("signals", [])
-            ),
-        },
+    cases.append(
         {
             "key": "valid",
-            "group": "Left alone",
-            "title": "Earned",
+            "group": "Finding",
+            "title": "Valid",
+            "note": "No rule applies · not disputed",
             "test": lambda row: row["finding"] == "valid",
-        },
-        {
-            "key": "two_deals",
-            "group": "Tricky notes",
-            "title": "One bill, two deals",
-            "test": lambda row: len(row["agreement_ids"]) == 2,
-        },
-        {
-            "key": "named",
-            "group": "Tricky notes",
-            "title": "Deal named in the note",
-            "test": lambda row: row["matched_by"] == "named",
-        },
-        {
-            "key": "structural",
-            "group": "Tricky notes",
-            "title": "Matched by shops and month",
-            "test": lambda row: row["matched_by"] == "structural",
-        },
-        {
-            "key": "injection",
-            "group": "Tricky notes",
-            "title": "Note tried to steer the match",
-            "test": lambda row: row["injection"],
-        },
-    ]
+        }
+    )
     return cases
 
 
@@ -206,27 +201,30 @@ def inr(amount: int | float) -> str:
 
 
 def explain(row: dict) -> str:
+    """The line in one or two sentences, with the statement's finding and reason."""
+
     deals = ", ".join(row["agreement_ids"]) or "no agreement"
     money = inr(row["disputable_amount"])
     taken = inr(row["amount"])
+    line = row["deduction_id"]
     reason = row["reason"] or row["finding"]
     if row["finding"] == "valid":
-        return f"{row['deduction_id']} took ₹{taken} for {deals}. The shops earned it, so nothing is filed."
+        return f"{line} took ₹{taken} for {deals}. No finding rule applies, so it is valid and nothing is filed."
     if row["finding"] == "no_agreement":
-        return f"{row['deduction_id']} names a deal this retailer does not have, or no deal covers its shops and month. A person has to look. Nothing is disputed yet."
+        return f"{line}: no agreement. The note names no agreement of this retailer, or no agreement fits its stores and month. It goes to the analyst."
     if row["finding"] == "insufficient_evidence":
-        return f"{row['deduction_id']} matches {deals}, but fewer than half the shops were visited that month. A person has to look."
+        return f"{line}: insufficient evidence. It matches {deals}, but fewer than half the agreement's stores were visited that month. It goes to the analyst."
     if reason == "duplicate":
-        return f"{row['deduction_id']} charges {deals} again for the same month. The whole ₹{money} can be disputed."
+        return f"{line}: invalid, duplicate. It repeats an earlier deduction for {deals} and the same month. The full ₹{money} is disputable."
     if reason == "outside_dates":
-        return f"{row['deduction_id']} is a month that {deals} does not cover, after amendments. The whole ₹{money} can be disputed."
+        return f"{line}: invalid, outside dates. Its month is outside the dates of {deals}, as amended. The full ₹{money} is disputable."
     if reason == "wrong_stores":
-        return f"{row['deduction_id']} cites a shop that is not on {deals}. The whole ₹{money} can be disputed."
+        return f"{line}: invalid, wrong stores. It cites a store that is not in {deals}. The full ₹{money} is disputable."
     if reason == "below_compliance":
-        return f"{row['deduction_id']} matches {deals}, and too few shops kept the promise. The whole ₹{money} can be disputed."
+        return f"{line}: invalid, below compliance. It matches {deals}, but that month's compliance rate is below the agreed threshold. The full ₹{money} is disputable."
     if reason == "over_fee":
-        return f"{row['deduction_id']} matches {deals}. The retailer took ₹{taken}. Only the extra ₹{money} was not earned."
-    return f"{row['deduction_id']} is {reason}."
+        return f"{line}: partial, over fee. It matches {deals} and took ₹{taken}, more than the monthly fee. The deduction minus the fee, ₹{money}, is disputable."
+    return f"{line}: {row['finding']} ({reason})."
 
 
 class Job:
@@ -374,7 +372,46 @@ def load_error(exc: Exception, data_dir: Path, results_path: Path) -> str:
     )
 
 
+_LOADED: dict[str, Any] = {"stamp": None, "value": None}
+
+
+def _file_stamp(path: Path) -> tuple[int, int]:
+    try:
+        stat = path.stat()
+    except OSError:
+        return (0, 0)
+    return (stat.st_mtime_ns, stat.st_size)
+
+
 def _load(data_dir: Path, results_path: Path) -> dict:
+    """The ledger joined with the results, read again only when a file it reads changed,
+    and indexed by retailer and month so a filtered page reads only its slice."""
+
+    stamp = (
+        str(data_dir),
+        str(results_path),
+        _file_stamp(data_dir / "deductions.csv"),
+        _file_stamp(data_dir / "meta.json"),
+        _file_stamp(results_path),
+        STATE["config"].get("match_method"),
+    )
+    if _LOADED["stamp"] == stamp:
+        return _LOADED["value"]
+    value = _read_ledger(data_dir, results_path)
+    value["index"] = Buckets(
+        value["rows"],
+        lambda row: row["retailer_id"],
+        lambda row: month_of(row["period_start"]),
+    )
+    _LOADED["stamp"], _LOADED["value"] = stamp, value
+    return value
+
+
+def scoped_rows(loaded: dict, scope: Scope) -> list[dict]:
+    return loaded["index"].select(scope)
+
+
+def _read_ledger(data_dir: Path, results_path: Path) -> dict:
     meta_path = data_dir / "meta.json"
     meta = (
         json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
@@ -579,35 +616,29 @@ def trace(row: dict, facts: dict, limit: int) -> dict[str, Any]:
         )
     )
 
-    titles = [
-        "Find the deal",
-        "Not charged before",
-        "Month inside the deal",
-        "Shops on the deal",
-        "Enough shops visited",
-        "Promise kept",
-        "Fee not exceeded",
-    ]
+    # The statement's seven finding rules, by its names. A rule passes when it does not
+    # apply; the first one that applies decides, and the rest are not checked.
     checks = []
-    for index, title in enumerate(titles):
+    for index, rule in enumerate(RULES):
         if index < decided_at:
-            status = "pass"
+            status, verdict = "pass", "Does not apply."
         elif index == decided_at:
-            status = "partial" if row["reason"] == "over_fee" else "fail"
+            status = "partial" if rule["reason"] == "over_fee" else "fail"
+            verdict = f"Applies: {rule['outcome']}."
         else:
-            status = "skip"
+            status, verdict = "skip", ""
         checks.append(
             {
-                "title": title,
+                "title": f"Rule {index + 1} · {rule['title']}",
                 "status": status,
-                "detail": details[index]
+                "detail": f"{verdict} {details[index]}"
                 if status != "skip"
                 else "Not checked. An earlier rule already decided.",
             }
         )
 
     if row["route"] == "none":
-        route_text = "Earned, so nothing is filed."
+        route_text = "Valid: no finding rule applies, so nothing is filed."
     elif row["finding"] in ("no_agreement", "insufficient_evidence"):
         route_text = (
             "Always goes to a person. The rules cannot decide it from the data."
@@ -841,6 +872,8 @@ def _config(payload: dict) -> dict[str, Any]:
     config["guard_references"] = bool(config["guard_references"])
     config["data_quality_gate"] = bool(config["data_quality_gate"])
     config["use_model"] = bool(config["use_model"])
+    scope = from_payload(config.get("scope"))
+    config["scope"] = None if scope.everything else scope.as_dict()
     if config["use_model"] and not _model_provider():
         raise ValueError(
             "no model in .env; start the desk with make ui so .env is loaded"
@@ -871,10 +904,12 @@ def _model_labels() -> dict[str, str]:
     }
 
 
-_VISITS: dict[str, Any] = {"stamp": None, "value": None}
+_VISITS: dict[str, Any] = {"stamp": None, "value": {}}
 
 
-def _visits_review(data_dir: Path, results_path: Path, review: Any) -> dict[str, Any]:
+def _visits_review(
+    data_dir: Path, results_path: Path, review: Any, scope: Scope = EVERYTHING
+) -> dict[str, Any]:
     """Store visits against the till, read again only when a file it reads changed."""
     files = [
         data_dir / name
@@ -892,9 +927,14 @@ def _visits_review(data_dir: Path, results_path: Path, review: Any) -> dict[str,
         *(path.stat().st_mtime_ns if path.exists() else 0 for path in files),
     )
     if _VISITS["stamp"] != stamp:
-        _VISITS["value"] = review(data_dir, ROOT, results_path)
-        _VISITS["stamp"] = stamp
-    return _VISITS["value"]
+        _VISITS["value"], _VISITS["stamp"] = {}, stamp
+    kept: dict[str, Any] = _VISITS["value"]
+    key = scope.key()
+    if key not in kept:
+        if len(kept) >= 8:  # the last few filters are kept, the oldest goes
+            kept.pop(next(iter(kept)))
+        kept[key] = review(data_dir, ROOT, results_path, scope)
+    return kept[key]
 
 
 # ---------- the same run twice ----------
@@ -991,7 +1031,9 @@ def _read_connector(config: dict[str, Any]) -> Path:
 
     item = connectors.get(ROOT, str(config["connector_id"]))
     label = connectors.KINDS[item["kind"]]["label"]
-    slug = re.sub(r"[^a-z0-9]+", "-", item["name"].lower()).strip("-")[:30] or item["kind"]
+    slug = (
+        re.sub(r"[^a-z0-9]+", "-", item["name"].lower()).strip("-")[:30] or item["kind"]
+    )
     folder = upload.new_folder(ROOT, under="imports", prefix=slug)
     JOB.log.append(f"Reading {item['name']} ({label}) into {_relative(folder)}.")
     try:
@@ -1060,6 +1102,22 @@ def _run_job(config: dict[str, Any]) -> None:
         from shelfguard.rules_config import load_rules, step_overrides
         from usecase.run import run_usecase
 
+        # The master filter: the blocks, and the model, see only the slice. Every
+        # finding rule reads lines of one retailer and one month, so the slice's
+        # findings are what a run on the whole data would give.
+        scope = from_payload(config.get("scope"))
+        run_dir, results_out = data_dir, Handler.results_path
+        if not scope.everything:
+            run_dir = _slice_dir(scope)
+            counts = slice_folder(data_dir, run_dir, scope)
+            results_out = run_dir / "results.json"
+            JOB.log.append(
+                f"Filter {scope.describe(_retailer_names(data_dir))}: "
+                f"{counts.get('deductions.csv', 0)} deductions, "
+                f"{counts.get('visits.csv', 0)} visits, "
+                f"{counts.get('agreements', 0)} agreement files in the slice."
+            )
+
         overrides = step_overrides(load_rules(ROOT), has_model=model is not None)
         proof: dict[str, Any] = overrides["proof"]
         proof.update(
@@ -1082,12 +1140,12 @@ def _run_job(config: dict[str, Any]) -> None:
         )
         run = run_usecase(
             USECASE,
-            data_dir=data_dir,
+            data_dir=run_dir,
             dry_run=True,
             model=model,
             models=models,
             unattended=True,
-            results_out=Handler.results_path,
+            results_out=results_out,
             overrides={
                 "quality": overrides["quality"],
                 "matched": {
@@ -1135,6 +1193,38 @@ def _run_job(config: dict[str, Any]) -> None:
         }
         if record.status == "failed":
             raise RuntimeError(record.error or "the run failed")
+        if not scope.everything:
+            # The slice's lines replace theirs in the full results; every other line is
+            # kept from the last run on the same data, when there is one.
+            same_data = (
+                Handler.data_dir.resolve() == data_dir.resolve()
+                and Handler.results_path.exists()
+                and (
+                    config["source"] != "generate"
+                    or (STATE.get("ran_seed") == config["seed"])
+                )
+            )
+            ids = {
+                row["deduction_id"]
+                for row in read_rows(run_dir / "deductions.csv")
+            }
+            merged = merge_results(
+                Handler.results_path if same_data else None,
+                results_out,
+                Handler.results_path,
+                ids,
+            )
+            JOB.log.append(
+                f"Re-checked {merged['rerun']} lines in the filter"
+                + (
+                    f"; kept the other {merged['kept']} from the last run."
+                    if same_data
+                    else "; no earlier results for this data, so the results hold the slice only."
+                )
+            )
+            STATE["run"]["scope"] = scope.describe(_retailer_names(data_dir))
+        if config["source"] == "generate":
+            STATE["ran_seed"] = config["seed"]
         Handler.data_dir = data_dir
         _refresh_score()
         JOB.state = "done"
@@ -1157,6 +1247,45 @@ def _run_job(config: dict[str, Any]) -> None:
         )  # the results on screen are no longer that run's
     finally:
         JOB.lock.release()
+
+
+SLICES = ROOT / "runs" / "slices"
+
+
+def _slice_dir(scope: Scope) -> Path:
+    """runs/slices/<hash of the filter>; the newest 6 are kept."""
+    SLICES.mkdir(parents=True, exist_ok=True)
+    folders = sorted(SLICES.iterdir(), key=lambda path: path.stat().st_mtime)
+    for old in folders[:-5]:
+        shutil.rmtree(old, ignore_errors=True)
+    return SLICES / hashlib.sha256(scope.key().encode()).hexdigest()[:12]
+
+
+def scope_choices(loaded: dict, data_dir: Path) -> dict[str, Any]:
+    """What the master filter can pick: every retailer with its lines and money, and
+    every month that has a line."""
+    per: dict[str, dict[str, Any]] = {}
+    for row in loaded["rows"]:
+        item = per.setdefault(
+            row["retailer_id"], {"lines": 0, "amount": 0, "disputable": 0}
+        )
+        item["lines"] += 1
+        item["amount"] += row["amount"]
+        if row["route"] == "auto_filed":
+            item["disputable"] += row["disputable_amount"]
+    names = _retailer_names(data_dir)
+    _per, months = loaded["index"].facets()
+    retailers = [
+        {"id": rid, "name": names.get(rid, ""), **per.get(rid, {"lines": 0, "amount": 0, "disputable": 0})}
+        for rid in sorted(set(names) | set(per))
+    ]
+    return {
+        "retailers": retailers,
+        "months": months,
+        "first": months[0] if months else "",
+        "last": months[-1] if months else "",
+        "as_of_date": loaded["meta"].get("as_of_date"),
+    }
 
 
 def _remember_run(config: dict[str, Any], data_dir: Path) -> None:
@@ -1200,14 +1329,19 @@ def _relative(path: Path) -> str:
         return str(path)
 
 
-def overview(loaded: dict) -> dict:
-    rows = loaded["rows"]
+def overview(loaded: dict, scope: Scope = EVERYTHING) -> dict:
+    rows = scoped_rows(loaded, scope)
+    in_view = {row["deduction_id"] for row in rows} if not scope.everything else None
     meta = loaded["meta"]
     data_dir = Handler.data_dir
     if STATE["scored_for"] != _score_stamp(data_dir):
         _refresh_score()
     filed = [row for row in rows if row["route"] == "auto_filed"]
-    missed = {item["deduction_id"] for item in STATE["misses"]}
+    missed = {
+        item["deduction_id"]
+        for item in STATE["misses"]
+        if in_view is None or item["deduction_id"] in in_view
+    }
     cases = []
     for case in CASES:
         hits = [row for row in rows if case["test"](row)]
@@ -1216,16 +1350,23 @@ def overview(loaded: dict) -> dict:
                 "key": case["key"],
                 "group": case["group"],
                 "title": case["title"],
+                "note": case.get("note", ""),
                 "count": len(hits),
                 "example": hits[0]["deduction_id"] if hits else None,
             }
         )
-    for tag, ids in sorted(_key_tags(data_dir).items()):
+    tags = {
+        tag: [i for i in ids if in_view is None or i in in_view]
+        for tag, ids in _key_tags(data_dir).items()
+    }
+    # The statement's five cases, in its order; only when the folder has an answer key.
+    for tag, ids in ((tag, tags.get(tag, [])) for tag in TAG_TITLES if tags):
         cases.append(
             {
                 "key": f"tag_{tag}",
-                "group": "Planted traps (answer key)",
-                "title": TAG_TITLES.get(tag, tag),
+                "group": "Cases it must handle",
+                "title": TAG_TITLES[tag],
+                "note": TAG_NOTES[tag],
                 "count": len(ids),
                 "example": ids[0] if ids else None,
             }
@@ -1235,7 +1376,8 @@ def overview(loaded: dict) -> dict:
             {
                 "key": "missed",
                 "group": "Score",
-                "title": "Got wrong",
+                "title": "Differs from the answer key",
+                "note": "Finding, reason, amount or agreements differ",
                 "count": len(missed),
                 "example": next(iter(sorted(missed)), None),
             }
@@ -1247,6 +1389,8 @@ def overview(loaded: dict) -> dict:
         "meta_limit": int((meta.get("params") or {}).get("auto_file_limit_inr") or 0),
         "data_dir": _relative(data_dir),
         "deductions": len(rows),
+        "all_deductions": len(loaded["rows"]),
+        "scope": {**scope.as_dict(), "text": scope.describe(_retailer_names(data_dir))},
         "source_rows": loaded["source_count"],
         "visits": _csv_rows(data_dir / "visits.csv"),
         "sales": _csv_rows(data_dir / "sales_weekly.csv"),
@@ -1459,7 +1603,9 @@ def pipeline_spec() -> dict[str, Any]:
     }
 
 
-def agreements_index(data_dir: Path, rows: list[dict]) -> list[dict]:
+def agreements_index(
+    data_dir: Path, rows: list[dict], scope: Scope = EVERYTHING
+) -> list[dict]:
     cited: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
         for agreement_id in row["agreement_ids"]:
@@ -1475,6 +1621,11 @@ def agreements_index(data_dir: Path, rows: list[dict]) -> list[dict]:
         )
         # Terms after amendments, from the same standardized reader the pipeline uses.
         terms = effective.get(agreement_id) or parse_terms(base)[0]
+        if not scope.everything and not (
+            scope.has_retailer(terms.get("retailer_id", ""))
+            and scope.overlaps(terms.get("start_date", ""), terms.get("end_date", ""))
+        ):
+            continue
         lines = cited.get(agreement_id, [])
         out.append(
             {
@@ -1578,6 +1729,7 @@ def filter_rows(rows: list[dict], query: dict[str, list[str]]) -> list[dict]:
             "route": row["route"],
             "amount": row["amount"],
             "retailer_id": row["retailer_id"],
+            "period_start": row["period_start"],
             "missed": row["deduction_id"] in missed,
         }
         for row in chosen
@@ -1611,6 +1763,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        try:
+            scope = from_query(parse_qs(parsed.query))
+        except ValueError as exc:
+            self._json(400, {"error": f"filter: {exc}"})
+            return
         if parsed.path == "/":
             self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             return
@@ -1662,7 +1819,10 @@ class Handler(BaseHTTPRequestHandler):
 
             try:
                 self._json(
-                    200, _visits_review(self.data_dir, self.results_path, review_visits)
+                    200,
+                    _visits_review(
+                        self.data_dir, self.results_path, review_visits, scope
+                    ),
                 )
             except (OSError, csv.Error, ValueError) as exc:
                 self._json(409, {"error": str(exc)})
@@ -1683,7 +1843,7 @@ class Handler(BaseHTTPRequestHandler):
             from shelfguard.kpis import kpi_report
 
             try:
-                self._json(200, kpi_report(self.data_dir, self.results_path))
+                self._json(200, kpi_report(self.data_dir, self.results_path, scope))
             except (
                 OSError,
                 csv.Error,
@@ -1715,8 +1875,11 @@ class Handler(BaseHTTPRequestHandler):
                 409, {"error": load_error(exc, self.data_dir, self.results_path)}
             )
             return
+        if parsed.path == "/api/scope":
+            self._json(200, scope_choices(loaded, self.data_dir))
+            return
         if parsed.path == "/api/overview":
-            payload = overview(loaded)
+            payload = overview(loaded, scope)
             if self.results_path.exists():
                 from datetime import datetime
 
@@ -1726,7 +1889,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, payload)
             return
         if parsed.path == "/api/agreements":
-            self._json(200, agreements_index(self.data_dir, loaded["rows"]))
+            self._json(
+                200,
+                agreements_index(self.data_dir, scoped_rows(loaded, scope), scope),
+            )
             return
         if parsed.path.startswith("/api/agreements/"):
             detail = agreement_detail(
@@ -1747,7 +1913,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"score": STATE["score"], "misses": STATE["misses"]})
             return
         if parsed.path == "/api/deductions":
-            self._json(200, filter_rows(loaded["rows"], parse_qs(parsed.query)))
+            self._json(
+                200,
+                filter_rows(scoped_rows(loaded, scope), parse_qs(parsed.query)),
+            )
             return
         if parsed.path.startswith("/api/deductions/"):
             deduction_id = parsed.path.rsplit("/", 1)[-1]
@@ -1762,6 +1931,7 @@ class Handler(BaseHTTPRequestHandler):
             if row is None:
                 self._json(404, {"error": "not found"})
                 return
+            row = dict(row)  # the cached ledger stays as it was read
             try:
                 row.update(trace(row, _facts(self.data_dir), _limit(loaded["meta"])))
             except (OSError, csv.Error, KeyError, ValueError) as exc:
@@ -1882,6 +2052,11 @@ class Handler(BaseHTTPRequestHandler):
 
             use_model = bool(payload.get("use_model")) and bool(_model_provider())
             try:
+                chat_scope = from_payload(payload.get("scope"))
+            except ValueError as exc:
+                self._json(400, {"error": f"filter: {exc}"})
+                return
+            try:
                 result = answer(
                     str(payload.get("question") or ""),
                     str(payload.get("mode") or "ask"),
@@ -1890,6 +2065,7 @@ class Handler(BaseHTTPRequestHandler):
                     ROOT,
                     session=str(payload.get("session") or "desk")[:40],
                     model=_chat_model() if use_model else None,
+                    scope=chat_scope,
                 )
             except Exception as exc:  # the desk shows the error instead of hanging
                 self._json(500, {"error": f"{type(exc).__name__}: {exc}"})

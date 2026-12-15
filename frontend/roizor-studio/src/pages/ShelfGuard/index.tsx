@@ -33,6 +33,8 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ChatView } from "@/components/shelfguard/Chat";
 import { AskPanel } from "@/components/shelfguard/AskPanel";
 import { ErrorBox } from "@/components/shelfguard/parts";
+import { ScopeBar } from "@/components/shelfguard/ScopeBar";
+import { getScope, isEverything, scopeBody, useScope } from "@/lib/scope";
 import { MessageCircleQuestionIcon, PlayIcon } from "@/lib/icons";
 import { navigate } from "@/lib/router";
 import { useMedia } from "@/lib/useMedia";
@@ -44,7 +46,7 @@ const passLine = (s: Score) =>
     `Right deal ${share(s.match_accuracy)} (need 90%)`,
     `Right finding on planted lines ${share(s.finding_accuracy)} (need 85%)`,
     `Filed automatically ${share(s.auto_rate)} (need 60%)`,
-    `Earned lines filed ${s.valid_filed} (need 0)`,
+    `Valid lines filed ${s.valid_filed} (need 0)`,
     `Filings without evidence ${s.evidence_gaps} (need 0)`,
   ].join("\n");
 
@@ -54,6 +56,8 @@ const MENU_PX = 236;
 const MENU_MIN_PX = 200;
 /** The ShelfGuard menu as a strip of icons, on the pages the rail leads to (Configure, KPIs) */
 const MENU_COMPACT_PX = 60;
+/** The pages the master filter applies to: every page that reads deductions, deals, visits or KPIs, the chat and runs */
+const SCOPED = new Set(["overview", "analyst", "review-data", "deductions", "disputes", "agreements", "visits", "kpis", "run", "ask", "inspect"]);
 const pct = (px: number) => Math.round((px / Math.max(720, window.innerWidth - 24)) * 1000) / 10;
 
 export default function ShelfGuardPage({ path }: { path: string }) {
@@ -83,6 +87,8 @@ export default function ShelfGuardPage({ path }: { path: string }) {
   const retailers = useApi<Record<string, string>>("/api/retailers");
   const quality = useApi<Quality>("/api/quality");
   const { job, start } = useJob();
+  const scope = useScope();
+  const filtered = !isEverything(scope);
   const [runError, setRunError] = useState("");
   const [asking, setAsking] = useState(false);
   const busy = running(job);
@@ -104,7 +110,8 @@ export default function ShelfGuardPage({ path }: { path: string }) {
     setRunError("");
     const cfg = await fetch("/api/config", { cache: "no-store" }).then((r) => r.json() as Promise<{ defaults: RunConfig; current: RunConfig }>).catch(() => null);
     const base = cfg ? { ...cfg.defaults, ...(cfg.current?.source ? cfg.current : {}) } : {};
-    await start({ ...base, ...over });
+    // A run follows the master filter: the blocks, and the model, read only its slice
+    await start({ ...base, scope: scopeBody(getScope()), ...over });
   };
   /** As Run again: a run that cannot start shows its error at the top of the page */
   const run = async (over: Partial<RunConfig> = {}) => {
@@ -141,7 +148,8 @@ export default function ShelfGuardPage({ path }: { path: string }) {
       case "kpis":
         return <KpisView />;
       case "configure":
-        return <ConfigureView job={job} onRun={runOrThrow} />;
+        // New data from an upload or a connector is run whole: the filter's retailers may not be in it
+        return <ConfigureView job={job} onRun={(c) => runOrThrow({ scope: null, ...c })} />;
       case "analyst":
       case "review-data":
       case "deductions":
@@ -232,8 +240,8 @@ export default function ShelfGuardPage({ path }: { path: string }) {
               Ask ShelfGuard
             </Button>
           )}
-          <Button variant="primary" size="sm" icon={<Icon icon={PlayIcon} />} loading={busy} disabled={busy} onClick={() => run()}>
-            {busy ? "Running" : "Run again"}
+          <Button variant="primary" size="sm" icon={<Icon icon={PlayIcon} />} loading={busy} disabled={busy} onClick={() => run()} title={filtered ? "Runs the 9 blocks on the filter's retailers and months only; every other line keeps its last result" : undefined}>
+            {busy ? "Running" : filtered ? "Run the filter" : "Run again"}
           </Button>
         </div>
       </header>
@@ -253,14 +261,20 @@ export default function ShelfGuardPage({ path }: { path: string }) {
                 {chat ? (
                   <div className="sg-chatframe">
                     <div className="sg-chatframe__head">
-                      <div className="view__inner">{head}</div>
+                      <div className="view__inner">
+                        {head}
+                        <ScopeBar />
+                      </div>
                     </div>
                     {body}
                   </div>
                 ) : (
-                  <ScrollArea className="view" fade>
+                  // No edge fades: a mask on the page's scroller repaints the whole page on every scroll frame,
+                  // which flickered with the sticky headers and the lists inside
+                  <ScrollArea className="view">
                     <div className="view__inner">
                       {head}
+                      {SCOPED.has(section) && <ScopeBar count={o ? { shown: o.deductions, total: o.all_deductions ?? o.deductions } : undefined} />}
                       {runError && <ErrorBox error={runError} />}
                       {ov.error && section !== "overview" && !o && <ErrorBox error={ov.error} />}
                       {body}

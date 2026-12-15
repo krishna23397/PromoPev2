@@ -1,9 +1,9 @@
 /*
- * Deductions: one view for All deductions, the Analyst queue, Review data and Disputes – a filtered table on the left,
- * the selected line on the right. The line shows its story, where it went and why, each rule check with the numbers
+ * Deductions: one view for All deductions, the Analyst queue, Review data and Disputes – a full-width filtered table,
+ * and the line pressed opens in a side panel from the right (the list stays put, the panel swaps in place). The line shows its story, where it went and why, each rule check with the numbers
  * behind it, the analyst brief, data-quality and sales flags, the deal's terms after amendments, and the visits.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -17,6 +17,7 @@ import {
   inr,
   inrShort,
   num,
+  findingHint,
   findingLabel,
   sectionPath,
   useApi,
@@ -27,6 +28,8 @@ import {
   type SectionId,
 } from "@/lib/shelfguard";
 import { CountUp, DataTable, ErrorBox, RouteBadge, StatusIcon } from "./parts";
+import { SidePanel, neighbours } from "./SidePanel";
+import { monthName } from "@/lib/scope";
 import { SkDetail, SkTable, Skeleton } from "./Skeleton";
 
 const ROUTE_FOR: Partial<Record<SectionId, string>> = { analyst: "analyst", "review-data": "review_data", disputes: "auto_filed" };
@@ -43,13 +46,10 @@ export function DeductionsView({ section, id, overview, retailers }: { section: 
   const list = useApi<DeductionRow[]>(`/api/deductions?${params}`);
   const rows = useMemo(() => list.data ?? [], [list.data]);
   const caseOptions = useMemo(() => caseOptionsOf(overview?.cases ?? []), [overview]);
-  const open = (r: DeductionRow, replace = false) => navigate(`${sectionPath(section, r.deduction_id)}${window.location.search}`, { replace });
-
-  // No empty "pick a line": the first line opens with the list (and again when a filter leaves the open one out)
-  useEffect(() => {
-    if (rows.length && (!id || !rows.some((r) => r.deduction_id === id))) open(rows[0], true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows]);
+  // A press on a line opens it in the side panel; the list stays where it is, full width
+  const open = (lineId: string) => navigate(`${sectionPath(section, lineId)}${window.location.search}`);
+  const close = useCallback(() => navigate(`${sectionPath(section)}${window.location.search}`), [section]);
+  const near = neighbours(rows, (r) => r.deduction_id, id);
 
   // The lines in view, in figures: they follow the search and the filters
   const fig = useMemo(() => {
@@ -66,11 +66,11 @@ export function DeductionsView({ section, id, overview, retailers }: { section: 
   return (
     <div className="sg-deductions">
       <div className="sg-strip" role="group" aria-label="The lines in view, in figures">
-        <Stat label="Lines" value={num(rows.length)} note={list.loading && !list.data ? "loading…" : rows.length === overview?.deductions ? "every line" : `of ${num(overview?.deductions ?? 0)}`} />
+        <Stat label="Lines" value={num(rows.length)} note={!list.data ? "loading…" : rows.length === overview?.deductions ? "every line" : `of ${num(overview?.deductions ?? 0)}`} />
         <Stat label="Taken by retailers" value={inrShort(fig.taken)} note={inr(fig.taken)} />
         <Stat label="Disputed" tone="err" value={inrShort(fig.disputed)} note={`${num(fig.filed)} lines filed with evidence`} />
         <Stat label="With a person" tone="gold" value={num(fig.person)} note={`${inrShort(fig.personInr)} taken`} />
-        <Stat label="Earned" tone="ok" value={inrShort(fig.earned)} note={`${num(fig.earnedLines)} lines left alone`} />
+        <Stat label="Valid" tone="ok" value={inrShort(fig.earned)} note={`${num(fig.earnedLines)} lines not disputed`} />
       </div>
 
       <div className="sg-toolbar">
@@ -86,50 +86,54 @@ export function DeductionsView({ section, id, overview, retailers }: { section: 
               { value: "auto_filed", label: "Filed" },
               { value: "analyst", label: "Person" },
               { value: "review_data", label: "Data" },
-              { value: "none", label: "Earned" },
+              { value: "none", label: "Valid" },
             ]}
           />
         )}
-        <Select size="sm" className="sg-toolbar__case" aria-label="Case" options={caseOptions} value={caseKey} onChange={setCaseKey} placeholder="Every case" />
+        <Select size="sm" className="sg-toolbar__case" aria-label="Finding" options={caseOptions} value={caseKey} onChange={setCaseKey} placeholder="Every finding" />
       </div>
 
-      <div className="sg-split">
-        <div className="sg-pane sg-pane--list">
-          <div className="sg-pane__list" style={{ padding: 0 }}>
-            {list.error ? (
-              <div style={{ padding: 12 }}><ErrorBox error={list.error} /></div>
-            ) : list.loading && !list.data ? (
-              <Skeleton what="Reading the lines"><div style={{ padding: 14 }}><SkTable rows={12} cols={4} /></div></Skeleton>
-            ) : (
-              <DataTable<DeductionRow>
-                flat
-                label="Deductions"
-                rows={rows}
-                rowKey={(r) => r.deduction_id}
-                selected={id}
-                onRow={(r) => open(r)}
-                columns={[
-                  { key: "deduction_id", label: "Line", render: (r) => <b className="mono">{r.deduction_id}</b> },
-                  { key: "retailer_id", label: "Retailer", render: (r) => <span className="sg-cell-clip" title={retailers[r.retailer_id]}>{retailers[r.retailer_id] ?? r.retailer_id}</span> },
-                  { key: "reason", label: "Finding", render: (r) => <Badge tone={findingTone(r)}>{findingLabel(r)}</Badge> },
-                  { key: "amount", label: "₹", num: true, render: (r) => (r.route === "auto_filed" ? <b title={`${inr(r.disputable_amount)} disputed of ${inr(r.amount)} taken`}>{num(r.disputable_amount)}</b> : num(r.amount)) },
-                ]}
-              />
-            )}
-          </div>
-        </div>
-        {id ? (
-          <DeductionDetail id={id} retailers={retailers} />
+      <div className="sg-list" data-stale={list.stale || undefined} aria-busy={list.loading || undefined}>
+        {list.error ? (
+          <ErrorBox error={list.error} />
+        ) : !list.data ? (
+          <Skeleton what="Reading the lines"><div style={{ padding: 14 }}><SkTable rows={12} cols={7} /></div></Skeleton>
+        ) : !rows.length ? (
+          <EmptyState icon={ReceiptIcon} title="No lines here" text="Nothing matches the search and filters. Clear them to see every line." />
         ) : (
-          list.data && !rows.length ? (
-            <div className="sg-detail">
-              <EmptyState icon={ReceiptIcon} title="No lines here" text="Nothing matches the search and filters. Clear them to see every line." />
-            </div>
-          ) : (
-            <SkDetail what="Opening the first line" />
-          )
+          <DataTable<DeductionRow>
+            flat
+            label="Deductions"
+            rows={rows}
+            limit={5000}
+            rowKey={(r) => r.deduction_id}
+            selected={id}
+            onRow={(r) => open(r.deduction_id)}
+            columns={[
+              { key: "deduction_id", label: "Line", render: (r) => <b className="mono">{r.deduction_id}</b> },
+              { key: "retailer_id", label: "Retailer", render: (r) => <span className="sg-cell-clip">{retailers[r.retailer_id] ?? r.retailer_id} <span className="muted mono small">{r.retailer_id}</span></span> },
+              { key: "period_start", label: "Month", render: (r) => <span className="sg-nowrap">{monthName((r.period_start ?? "").slice(0, 7))}</span> },
+              { key: "agreement_ids", label: "Agreement", render: (r) => (r.agreement_ids.length ? <span className="mono small">{r.agreement_ids.join(" + ")}</span> : <span className="muted">–</span>) },
+              { key: "reason", label: "Finding", render: (r) => <Badge tone={findingTone(r)} title={findingHint(r)}>{findingLabel(r)}</Badge> },
+              { key: "route", label: "Where it went", render: (r) => <RouteBadge route={r.route} /> },
+              { key: "amount", label: "Taken ₹", num: true, render: (r) => num(r.amount) },
+              { key: "disputable_amount", label: "Disputable ₹", num: true, render: (r) => (r.disputable_amount ? <b>{num(r.disputable_amount)}</b> : <span className="muted">–</span>) },
+            ]}
+          />
         )}
       </div>
+
+      <SidePanel
+        open={!!id}
+        onClose={close}
+        title={id ? `Deduction ${id}` : "Deduction"}
+        itemKey={id}
+        position={near.index >= 0 ? `${num(near.index + 1)} of ${num(rows.length)}` : undefined}
+        onPrev={near.prev ? () => open(near.prev!.deduction_id) : undefined}
+        onNext={near.next ? () => open(near.next!.deduction_id) : undefined}
+      >
+        {id && <DeductionDetail id={id} retailers={retailers} />}
+      </SidePanel>
     </div>
   );
 }
@@ -145,7 +149,7 @@ function Stat({ label, value, note, tone }: { label: string; value: string; note
   );
 }
 
-/** The finding as a pill: green when the retailer earned it, red when it is unearned, amber while a person decides */
+/** The finding as a pill: green when valid, red when invalid or partial, amber while the analyst decides */
 function findingTone(r: DeductionRow): "success" | "danger" | "warning" | "neutral" {
   if (r.route === "none" || r.finding === "valid") return "success";
   if (r.route === "analyst") return "warning";
@@ -153,24 +157,26 @@ function findingTone(r: DeductionRow): "success" | "danger" | "warning" | "neutr
   return "danger";
 }
 
+/** The findings of the statement, rule 1 to 7 then valid, and its planted cases: what each means is its description */
 function caseOptionsOf(cases: CaseGroup[]) {
   return [
-    { value: "", label: "Every case" },
-    ...cases.filter((c) => c.key && c.count > 0).map((c) => ({ value: c.key, label: `${c.title} (${c.count})`, description: c.group })),
+    { value: "", label: "Every finding" },
+    ...cases.filter((c) => c.key && c.count > 0).map((c) => ({ value: c.key, label: `${c.title} (${c.count})`, description: c.note || c.group })),
   ];
 }
 
 export function DeductionDetail({ id, retailers }: { id: string; retailers: Record<string, string> }) {
   const d = useApi<Detail>(`/api/deductions/${encodeURIComponent(id)}`);
-  if (d.error) return <div className="sg-detail"><ErrorBox error={d.error} /></div>;
+  if (d.error && !d.data) return <div className="sg-detail"><ErrorBox error={d.error} /></div>;
   if (!d.data) return <SkDetail what={`Opening ${id}`} />;
   const r = d.data;
   return (
-    <article className="sg-detail" aria-labelledby="sg-d-title">
+    <article className="sg-detail" aria-labelledby="sg-d-title" data-stale={d.stale || undefined} aria-busy={d.stale || undefined}>
       <div className="sg-dhead">
         <div style={{ display: "grid", gap: 4 }}>
           <h2 id="sg-d-title">
             <span className="mono">{r.deduction_id}</span>
+            <Badge tone={findingTone(r)} title={findingHint(r)}>{findingLabel(r)}</Badge>
             <RouteBadge route={r.route} />
             {r.miss && <Badge tone="danger">Differs from the key</Badge>}
           </h2>
@@ -215,7 +221,8 @@ export function DeductionDetail({ id, retailers }: { id: string; retailers: Reco
       )}
 
       <section className="sg-block">
-      <h3 className="sg-h3">The checks, in order</h3>
+      <h3 className="sg-h3">The finding rules, in order</h3>
+      <p className="small muted" style={{ margin: "0 0 8px" }}>{`${findingHint(r)} The first rule that applies decides; if none applies, the deduction is valid.`}</p>
       <ol className="sg-checks">
         {r.checks.map((c) => (
           <li key={c.title} className="sg-check" data-status={c.status}>

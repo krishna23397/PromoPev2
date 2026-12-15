@@ -262,10 +262,19 @@ def _build(data: Data) -> duckdb.DuckDBPyConnection:
     sales = data.data_dir / "sales_weekly.csv"
     if sales.is_file():
         # Typed leniently: a bad cell becomes NULL instead of failing the load.
+        # Under a master filter only the filter's stores are read.
+        where = ""
+        if data.scope_stores is not None:
+            db.execute("CREATE TEMP TABLE scope_stores (store_id VARCHAR)")
+            db.executemany(
+                "INSERT INTO scope_stores VALUES (?)",
+                [(store,) for store in sorted(data.scope_stores)],
+            )
+            where = " WHERE store_id IN (SELECT store_id FROM scope_stores)"
         db.execute(
             "CREATE TABLE sales_weekly AS SELECT week, store_id, product_id, "
             "TRY_CAST(units AS DOUBLE) AS units, TRY_CAST(price AS DOUBLE) AS price "
-            "FROM read_csv(?, header = true, all_varchar = true)",
+            "FROM read_csv(?, header = true, all_varchar = true)" + where,
             [str(sales)],
         )
     else:

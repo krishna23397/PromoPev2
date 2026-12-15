@@ -5,6 +5,7 @@
  * Nothing here decides a finding. The rules run in Python; this file only reads what they produced.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useScope, withScope, type Scope } from "./scope";
 
 /* ---------- Types: what the API returns ---------- */
 
@@ -38,22 +39,31 @@ export type RunConfig = {
   agent_step_cap: number;
   use_model: boolean;
   data_quality_gate: boolean;
+  /** The master filter: the run reads only these retailers and months; null runs everything */
+  scope?: Scope | null;
   /** Start it even when the same run already finished (repeated model answers then come from the cache) */
   force?: boolean;
 };
 /** Which deployment each task uses, "" when offline */
+/** What the master filter can pick: each retailer with its lines and money, and every month with a line */
+export type ScopeRetailer = { id: string; name: string; lines: number; amount: number; disputable: number };
+export type ScopeChoices = { retailers: ScopeRetailer[]; months: string[]; first: string; last: string; as_of_date: string | null };
 export type ModelLabels = { default: string; agent: string; match: string; chat: string; judge: string };
 /** Model name without the provider: "azure:gpt-6.2-sol" -> "gpt-6.2-sol" */
 export const modelName = (label: string | undefined) => (label ?? "").replace(/^[^:]+:/, "");
 
-export type CaseGroup = { key: string; group: string; title: string; count: number; example: string | null };
+/** A case to browse by: a finding of the statement, or one of its planted cases; `note` says what it means */
+export type CaseGroup = { key: string; group: string; title: string; note?: string; count: number; example: string | null };
 
 export type Overview = {
   seed: number | null;
   as_of_date: string;
   limit: number;
   data_dir: string;
+  /** Lines in the master filter, and in the whole ledger */
   deductions: number;
+  all_deductions?: number;
+  scope?: Scope & { text: string };
   visits: number;
   sales: number;
   agreements: number;
@@ -83,6 +93,8 @@ export type DeductionRow = {
   route: Route;
   amount: number;
   retailer_id: string;
+  /** The month the line is for, as written (2026-03-01) */
+  period_start?: string;
   missed: boolean;
 };
 
@@ -442,17 +454,26 @@ function useVersion() {
   );
 }
 
-export type Loaded<T> = { data: T | null; error: string; loading: boolean; reload: () => void };
+/** `stale`: the data shown is the previous read's, while the new one loads (a moment; nothing blanks meanwhile) */
+export type Loaded<T> = { data: T | null; error: string; loading: boolean; stale: boolean; reload: () => void };
 
-/** GET a path; null skips it. Reads again after every run, and keeps the last data while it does */
-export function useApi<T>(path: string | null): Loaded<T> {
+/**
+ * GET a path; null skips it. Reads again after every run. While a new path loads, the last data stays on screen
+ * (marked stale) instead of a skeleton: opening the next line, typing a search or changing the filter never blanks the
+ * page, which is what made it flicker. A skeleton shows only on the very first read.
+ */
+export function useApi<T>(rawPath: string | null): Loaded<T> {
   const v = useVersion();
-  const [state, setState] = useState<{ data: T | null; error: string; loading: boolean; path: string | null }>({ data: null, error: "", loading: !!path, path });
+  // The master filter rides on every read of a filtered endpoint, so a page reads only its slice
+  const scope = useScope();
+  const path = rawPath ? withScope(rawPath, scope) : null;
+  // `path` here is the path the data was read from
+  const [state, setState] = useState<{ data: T | null; error: string; loading: boolean; path: string | null }>({ data: null, error: "", loading: !!path, path: null });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!path) return;
     let live = true;
-    setState((s) => ({ data: s.path === path ? s.data : null, error: "", loading: true, path }));
+    setState((s) => (s.loading && !s.error ? s : { ...s, error: "", loading: true }));
     api<T>(path)
       .then((data) => live && setState({ data, error: "", loading: false, path }))
       .catch((e: Error) => live && setState((s) => ({ data: s.path === path ? s.data : null, error: e.message, loading: false, path })));
@@ -461,7 +482,9 @@ export function useApi<T>(path: string | null): Loaded<T> {
     };
   }, [path, v, tick]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
-  return { data: state.path === path ? state.data : null, error: state.error, loading: state.loading, reload };
+  if (!path) return { data: null, error: "", loading: false, stale: false, reload };
+  const stale = state.path !== path;
+  return { data: state.data, error: stale ? "" : state.error, loading: state.loading || stale, stale: stale && state.data != null, reload };
 }
 
 /* ---------- The run job ---------- */
@@ -562,20 +585,33 @@ export const pct = (v: number | null | undefined, digits = 1) => `${((Number(v) 
 
 export const ROUTE_LABEL: Record<string, string> = { auto_filed: "Filed", analyst: "Needs a person", review_data: "Review data", none: "Left alone" };
 export const ROUTE_TONE: Record<string, "success" | "warning" | "danger" | "neutral"> = { auto_filed: "success", analyst: "warning", review_data: "danger", none: "neutral" };
-export const REASON_LABEL: Record<string, string> = {
-  duplicate: "Charged twice",
-  outside_dates: "Outside the dates",
-  wrong_stores: "Wrong shop",
-  below_compliance: "Offer not kept",
-  over_fee: "Took too much",
-  insufficient_evidence: "Too few visits",
-  no_agreement: "No such deal",
-  "": "Earned",
-};
+/**
+ * The statement's finding rules, by its own names, in the order it checks them: the first that applies decides.
+ * Each finding the answer key can hold is here once: no_agreement and insufficient_evidence go to the analyst,
+ * the four invalid reasons dispute the full amount, over_fee (partial) disputes the deduction minus the fee.
+ */
+export const FINDING_RULES: { key: string; label: string; finding: string; rule: string }[] = [
+  { key: "no_agreement", label: "No agreement", finding: "No agreement · to the analyst", rule: "Rule 1: no agreement matches the deduction." },
+  { key: "duplicate", label: "Duplicate", finding: "Invalid · full amount", rule: "Rule 2: it repeats an earlier deduction with the same set of matched agreements and the same period." },
+  { key: "outside_dates", label: "Outside dates", finding: "Invalid · full amount", rule: "Rule 3: the deduction's period is outside the agreement's dates, as amended." },
+  { key: "wrong_stores", label: "Wrong stores", finding: "Invalid · full amount", rule: "Rule 4: it cites stores that are not in the agreement." },
+  { key: "insufficient_evidence", label: "Insufficient evidence", finding: "Insufficient evidence · to the analyst", rule: "Rule 5: fewer than half the agreement's stores were visited during the deduction's period." },
+  { key: "below_compliance", label: "Below compliance", finding: "Invalid · full amount", rule: "Rule 6: the period's compliance rate is below the agreed threshold." },
+  { key: "over_fee", label: "Over fee", finding: "Partial · deduction minus the fee", rule: "Rule 7: the deduction is more than the monthly fee." },
+  { key: "valid", label: "Valid", finding: "Valid · not disputed", rule: "No finding rule applies." },
+];
+const RULE_BY_KEY = Object.fromEntries(FINDING_RULES.map((r) => [r.key, r]));
+export const REASON_LABEL: Record<string, string> = Object.fromEntries(FINDING_RULES.map((r) => [r.key, r.label]));
 export const reasonLabel = (r: string) => REASON_LABEL[r] ?? r.replace(/_/g, " ");
-/** The finding in words: its reason when it has one, else what kind of finding it is */
-export const findingLabel = (row: { reason: string; finding: string }) =>
-  row.reason ? reasonLabel(row.reason) : row.finding === "valid" ? "Earned" : reasonLabel(row.finding);
+/** Which rule decided the line: its reason when it has one (invalid, partial), else its finding */
+const ruleKey = (row: { reason: string; finding: string }) => row.reason || row.finding;
+/** The finding in the statement's words: Duplicate, Over fee, No agreement, Valid… */
+export const findingLabel = (row: { reason: string; finding: string }) => reasonLabel(ruleKey(row));
+/** The pill's hover: the finding and what the rule says, as the statement writes it */
+export const findingHint = (row: { reason: string; finding: string }) => {
+  const r = RULE_BY_KEY[ruleKey(row)];
+  return r ? `${r.finding}. ${r.rule}` : `${row.finding} ${row.reason}`.trim();
+};
 export const humanize = (k: string) => k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 /** Data columns in the words a CPG trade-marketing team uses; any other column is humanized */
@@ -620,7 +656,7 @@ const COLUMN_LABELS: Record<string, string> = {
   store_id: "Store",
   store_months: "Store-months",
   units: "Units sold",
-  valid_filed: "Earned lines filed",
+  valid_filed: "Valid lines filed",
   visits: "Visits",
   wall_s: "Time (s)",
 };

@@ -1,6 +1,6 @@
 /*
  * Overview: what the last run recovered (KPI tiles that open their list), where the money is by
- * finding and by retailer, the run's nine steps with their time, and every case the data holds, one click from its lines.
+ * finding and by retailer, the run's nine steps with their time, and the statement's findings and planted cases, one click from their lines.
  */
 import { Badge } from "@/components/ui/badge";
 import { HandCoinsIcon, InboxIcon, LayersIcon, PlayIcon, ReceiptIcon, ShieldAlertIcon, StoreIcon, CircleCheckIcon } from "@/lib/icons";
@@ -17,7 +17,7 @@ export function OverviewView({ overview, error, retailers }: { overview: Overvie
   const rows = all.data ?? [];
 
   // Each tile's level: the share of unearned lines filed without a person, the share of all lines a person must
-  // decide or the gate held, and whether an earned line was ever filed
+  // decide or the gate held, and whether a valid line was ever filed
   const unearned = o.filed + o.analyst + o.review_data;
   const autoShare = unearned ? o.filed / unearned : undefined;
   const personShare = o.deductions ? o.analyst / o.deductions : undefined;
@@ -48,7 +48,7 @@ export function OverviewView({ overview, error, retailers }: { overview: Overvie
         <Kpi icon={HandCoinsIcon} label="Filed automatically" value={num(o.filed)} note={`${inrShort(o.filed_inr)} disputed`} level={higher(autoShare, 0.8, 0.6)} criterion="share of unearned lines filed without a person: 80% or more on track, 60% or more watch" onClick={() => navigate(sectionPath("disputes"))} />
         <Kpi icon={InboxIcon} label="Needs a person" value={num(o.analyst)} note={`${inrShort(o.analyst_inr)} taken`} level={lower(personShare, 0.05, 0.15)} criterion="share of all lines: 5% or less on track, 15% or less watch" onClick={() => navigate(sectionPath("analyst"))} />
         <Kpi icon={ShieldAlertIcon} label="Review data" value={num(o.review_data)} level={lower(heldShare, 0, 0.05)} criterion="share of all lines held: none on track, 5% or less watch" note={o.config.data_quality_gate ? (all.data ? `${inrShort(heldInr)} held` : "Held by the gate") : "Gate is off"} onClick={() => navigate(sectionPath("review-data"))} />
-        <Kpi icon={CircleCheckIcon} label="Earned, left alone" value={num(o.valid)} note={`${inrShort(o.valid_inr)} rightly taken`} level={o.score ? (o.score.valid_filed === 0 ? "ok" : "act") : undefined} criterion="no earned line may be filed" onClick={() => navigate(`${sectionPath("deductions")}?case=valid`)} />
+        <Kpi icon={CircleCheckIcon} label="Valid, not disputed" value={num(o.valid)} note={`${inrShort(o.valid_inr)} rightly taken`} level={o.score ? (o.score.valid_filed === 0 ? "ok" : "act") : undefined} criterion="zero valid deductions may be filed" onClick={() => navigate(`${sectionPath("deductions")}?case=valid`)} />
       </div>
 
       <div className="sg-grid sg-grid--2">
@@ -60,7 +60,7 @@ export function OverviewView({ overview, error, retailers }: { overview: Overvie
           ) : (
             <Bars
               label="Disputed amount by finding"
-              items={[...byReason.entries()].sort((a, b) => b[1] - a[1]).map(([reason, v]) => ({ label: reasonLabel(reason), value: v, display: inrShort(v), level: shareLevel(v), hint: `${reasonLabel(reason)}: ${shareHint(v)}`, onClick: () => navigate(`${sectionPath("disputes")}?case=filed_${reason}`) }))}
+              items={[...byReason.entries()].sort((a, b) => b[1] - a[1]).map(([reason, v]) => ({ label: reasonLabel(reason), value: v, display: inrShort(v), level: shareLevel(v), hint: `${reasonLabel(reason)}: ${shareHint(v)}`, onClick: () => navigate(`${sectionPath("disputes")}?case=${reason}`) }))}
             />
           )}
         </Section>
@@ -109,9 +109,8 @@ export function OverviewView({ overview, error, retailers }: { overview: Overvie
             <li>{`Auto-file limit ${inr(o.limit)} · ${o.config.method === "agent" ? "rules + agent brief" : "rules only"} · ${o.config.match_method} matching`}</li>
           </ul>
         </Section>
-        <Section title="Browse deductions by case" icon={LayersIcon}>
+        <Section title="Browse deductions by finding" icon={LayersIcon}>
           {groups
-            .filter((g) => !["Filed automatically", "Needs a person", "Left alone"].includes(g))
             .map((g) => (
               <div key={g} style={{ display: "grid", gap: 6 }}>
                 <span className="sg-h3">{g}</span>
@@ -119,7 +118,7 @@ export function OverviewView({ overview, error, retailers }: { overview: Overvie
                   {o.cases
                     .filter((c) => c.group === g)
                     .map((c) => (
-                      <button key={c.key} type="button" className="sg-chip-btn" disabled={!c.count} onClick={() => navigate(`${sectionPath("deductions")}?case=${encodeURIComponent(c.key)}`)}>
+                      <button key={c.key} type="button" className="sg-chip-btn" disabled={!c.count} title={c.note} onClick={() => navigate(`${sectionPath("deductions")}?case=${encodeURIComponent(c.key)}`)}>
                         <Badge tone={c.key === "missed" && c.count ? "danger" : c.count ? "purple" : "neutral"}>{`${c.title} · ${c.count}`}</Badge>
                       </button>
                     ))}

@@ -1,8 +1,8 @@
 /*
- * Agreements: every deal on the left with its amendments under it, the chosen one on the right – the signed sentence,
- * its terms block (with what each amendment changed), the deductions that cite it, and any data-quality issue on it.
+ * Agreements: every deal in a full-width table (its amendments as chips); the one pressed opens in a side panel – the
+ * signed sentence, its terms block (with what each amendment changed), the deductions that cite it, and any data-quality issue on it.
  */
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -12,7 +12,8 @@ import { DatabaseZapIcon, FileTextIcon, ScrollTextIcon, SearchIcon } from "@/lib
 import { navigate } from "@/lib/router";
 import { findingLabel, inr, num, sectionPath, useApi, type AgreementDetail, type AgreementSummary, type Quality } from "@/lib/shelfguard";
 import { DataTable, ErrorBox, RouteBadge } from "./parts";
-import { SkDetail, SkList, Skeleton } from "./Skeleton";
+import { SkDetail, SkTable, Skeleton } from "./Skeleton";
+import { SidePanel, neighbours } from "./SidePanel";
 
 export function AgreementsView({ id }: { id: string | null }) {
   const list = useApi<AgreementSummary[]>("/api/agreements");
@@ -21,57 +22,79 @@ export function AgreementsView({ id }: { id: string | null }) {
     const t = q.trim().toLowerCase();
     return (list.data ?? []).filter((a) => !t || [a.agreement_id, a.retailer, a.retailer_id, a.promo_code, a.mechanic].some((v) => v.toLowerCase().includes(t)));
   }, [list.data, q]);
-  const current = id ?? list.data?.[0]?.agreement_id ?? null;
+  // Which document leads in the panel: the base, or the amendment pressed in the list
   const [doc, setDoc] = useState<string | null>(null);
+  const open = (agreementId: string, file: string | null = null) => {
+    setDoc(file);
+    navigate(sectionPath("agreements", agreementId));
+  };
+  const close = useCallback(() => navigate(sectionPath("agreements")), []);
+  const near = neighbours(shown, (a) => a.agreement_id, id);
 
   return (
-    <div className="sg-split sg-split--narrow">
-      <div className="sg-pane" style={{ maxHeight: "calc(100vh - 150px)" }}>
-        <div className="sg-pane__head">
-          <TextField size="sm" placeholder="A003, MoreMart, PC-1003" value={q} onChange={(e) => setQ(e.target.value)} prefix={<Icon icon={SearchIcon} size={14} />} clearable onClear={() => setQ("")} aria-label="Search agreements" />
-          <span className="small muted">{list.data ? `${shown.length} agreements` : ""}</span>
-        </div>
-        <div className="sg-pane__list">
-          {list.error && <ErrorBox error={list.error} />}
-          {!list.data && !list.error && <Skeleton what="Reading the agreements"><SkList n={10} /></Skeleton>}
-          <ul className="sg-picks" aria-label="Agreements">
-            {shown.map((a) => (
-              <li key={a.agreement_id}>
-                <button
-                  type="button"
-                  className="sg-pick"
-                  aria-current={current === a.agreement_id && !doc ? "true" : undefined}
-                  onClick={() => {
-                    setDoc(null);
-                    navigate(sectionPath("agreements", a.agreement_id));
-                  }}
-                >
-                  <span className="sg-pick__main">
-                    <span>{a.agreement_id}</span>
-                    <span className="sg-pick__sub">{a.has_base ? `${a.retailer || a.retailer_id} · ${a.mechanic.replace(/_/g, " ")}` : "amendment only: no base deal"}</span>
-                  </span>
-                  {a.deductions > 0 && <Badge tone="neutral">{a.deductions}</Badge>}
-                </button>
-                {a.files.slice(a.has_base ? 1 : 0).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    className="sg-pick sg-pick--child"
-                    aria-current={current === a.agreement_id && doc === f ? "true" : undefined}
-                    onClick={() => {
-                      setDoc(f);
-                      navigate(sectionPath("agreements", a.agreement_id));
-                    }}
-                  >
-                    {`↳ amendment ${f.split("_amend_")[1] ?? ""}`}
-                  </button>
-                ))}
-              </li>
-            ))}
-          </ul>
-        </div>
+    <div className="sg-deductions">
+      <div className="sg-toolbar">
+        <TextField size="sm" className="sg-toolbar__search" placeholder="A003, MoreMart, PC-1003" value={q} onChange={(e) => setQ(e.target.value)} prefix={<Icon icon={SearchIcon} size={14} />} clearable onClear={() => setQ("")} aria-label="Search agreements" />
+        <span className="small muted">{list.data ? `${num(shown.length)} agreements` : ""}</span>
       </div>
-      {current ? <AgreementDoc id={current} focus={doc} /> : <div className="sg-detail"><EmptyState icon={ScrollTextIcon} title="No agreements in this data" /></div>}
+      <div className="sg-list" data-stale={list.stale || undefined} aria-busy={list.loading || undefined}>
+        {list.error ? (
+          <ErrorBox error={list.error} />
+        ) : !list.data ? (
+          <Skeleton what="Reading the agreements"><div style={{ padding: 14 }}><SkTable rows={12} cols={7} /></div></Skeleton>
+        ) : !shown.length ? (
+          <EmptyState icon={ScrollTextIcon} title="No agreements here" text={q ? "Nothing matches the search." : "No agreement in this data covers the filter's retailers and months."} />
+        ) : (
+          <DataTable<AgreementSummary>
+            flat
+            label="Agreements"
+            rows={shown}
+            limit={5000}
+            rowKey={(a) => a.agreement_id}
+            selected={id}
+            onRow={(a) => open(a.agreement_id)}
+            columns={[
+              { key: "agreement_id", label: "Agreement", render: (a) => <b className="mono">{a.agreement_id}</b> },
+              { key: "retailer", label: "Retailer", render: (a) => <span className="sg-cell-clip">{a.retailer || a.retailer_id} <span className="muted mono small">{a.retailer_id}</span></span> },
+              { key: "promo_code", label: "Promo code", render: (a) => <span className="mono small">{a.promo_code || "–"}</span> },
+              { key: "mechanic", label: "Mechanic", render: (a) => (a.has_base ? a.mechanic.replace(/_/g, " ") : <span className="muted">amendment only</span>) },
+              { key: "start_date", label: "Runs", render: (a) => <span className="sg-nowrap small">{a.start_date && a.end_date ? `${a.start_date} to ${a.end_date}` : "–"}</span> },
+              { key: "monthly_fee_inr", label: "Fee ₹ a month", num: true, render: (a) => (a.monthly_fee_inr ? num(Number(a.monthly_fee_inr)) : "–") },
+              {
+                key: "files",
+                label: "Amendments",
+                render: (a) => {
+                  const amendments = a.files.slice(a.has_base ? 1 : 0);
+                  return amendments.length ? (
+                    <span className="sg-chips">
+                      {amendments.map((f) => (
+                        <button key={f} type="button" className="sg-chip-btn" onClick={(e) => (e.stopPropagation(), open(a.agreement_id, f))} title={`Open ${f}.md first`}>
+                          <Badge tone={id === a.agreement_id && doc === f ? "purple" : "neutral"}>{`#${f.split("_amend_")[1] ?? f}`}</Badge>
+                        </button>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="muted">–</span>
+                  );
+                },
+              },
+              { key: "deductions", label: "Deductions", num: true, render: (a) => (a.deductions ? num(a.deductions) : <span className="muted">–</span>) },
+              { key: "disputable_inr", label: "Disputable ₹", num: true, render: (a) => (a.disputable_inr ? <b>{num(a.disputable_inr)}</b> : <span className="muted">–</span>) },
+            ]}
+          />
+        )}
+      </div>
+      <SidePanel
+        open={!!id}
+        onClose={close}
+        title={id ? `Agreement ${id}` : "Agreement"}
+        itemKey={id}
+        position={near.index >= 0 ? `${num(near.index + 1)} of ${num(shown.length)}` : undefined}
+        onPrev={near.prev ? () => open(near.prev!.agreement_id) : undefined}
+        onNext={near.next ? () => open(near.next!.agreement_id) : undefined}
+      >
+        {id && <AgreementDoc id={id} focus={doc} />}
+      </SidePanel>
     </div>
   );
 }
@@ -79,7 +102,7 @@ export function AgreementsView({ id }: { id: string | null }) {
 function AgreementDoc({ id, focus }: { id: string; focus: string | null }) {
   const d = useApi<AgreementDetail>(`/api/agreements/${encodeURIComponent(id)}`);
   const quality = useApi<Quality>("/api/quality");
-  if (d.error) return <div className="sg-detail"><ErrorBox error={d.error} /></div>;
+  if (d.error && !d.data) return <div className="sg-detail"><ErrorBox error={d.error} /></div>;
   if (!d.data) return <SkDetail what={`Opening ${id}`} />;
   const a = d.data;
   const issues = (quality.data?.issues ?? []).filter((i) => i.agreement_ids.split("|").includes(id) || i.id === id || i.id.startsWith(`${id}_amend_`));
@@ -87,7 +110,7 @@ function AgreementDoc({ id, focus }: { id: string; focus: string | null }) {
   const changed = new Set(a.documents.slice(1).flatMap((x) => Object.keys(x.terms).filter((k) => k !== "agreement_id" && k !== "amendment")));
   const docs = focus ? [...a.documents.filter((x) => x.file === focus), ...a.documents.filter((x) => x.file !== focus)] : a.documents;
   return (
-    <article className="sg-detail" aria-labelledby="sg-a-title">
+    <article className="sg-detail" aria-labelledby="sg-a-title" data-stale={d.stale || undefined} aria-busy={d.stale || undefined}>
       <div className="sg-dhead">
         <div style={{ display: "grid", gap: 4 }}>
           <h2 id="sg-a-title">{a.agreement_id}</h2>

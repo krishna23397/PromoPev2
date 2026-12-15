@@ -2,8 +2,9 @@
  * Data quality and Rules.
  * - Data quality: issues per file, worst first, with what each would do in the real world; the gate, and a run with
  *   or without it. With the gate on, a line that rests on an error goes to Review data instead of being filed.
- * - Rules: every rule in usecase/rules.yaml, grouped as the file groups them. Each value can be changed in place; the
- *   server validates it, writes the file, and the next run uses it.
+ * - Rules: first the statement's seven finding rules, fixed and read-only, in the order they are checked; then every
+ *   setting in usecase/rules.yaml, grouped as the file groups them. Each value can be changed in place; the server
+ *   validates it, writes the file, and the next run uses it.
  */
 import { useMemo, useState } from "react";
 
@@ -14,8 +15,8 @@ import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
 import { Badge } from "@/components/ui/badge";
 import { Icon } from "@/components/studio/Icon";
-import { DatabaseZapIcon, FileTextIcon, PlayIcon, SlidersHorizontalIcon, ShieldAlertIcon } from "@/lib/icons";
-import { api, humanize, refreshAll, useApi, type Quality, type QualityIssue, type Rules } from "@/lib/shelfguard";
+import { DatabaseZapIcon, FileTextIcon, ListChecksIcon, PlayIcon, SlidersHorizontalIcon, ShieldAlertIcon } from "@/lib/icons";
+import { FINDING_RULES, api, humanize, refreshAll, useApi, type Quality, type QualityIssue, type Rules } from "@/lib/shelfguard";
 import { Bars, DataTable, ErrorBox, Kpi, Section } from "./parts";
 import { QualitySkeleton, RulesSkeleton } from "./Skeleton";
 
@@ -153,9 +154,9 @@ const HINTS: Record<string, string> = {
   auto_file_limit_inr: "Empty uses the data's own limit (₹2,00,000).",
   "matching.method": "normalized is the tested best; llm and cascade need a model in .env.",
   "matching.guard_references": "Strip sentences in a note that try to steer the match.",
-  "findings.coverage_min": "Share of a deal's shops that must have a visit that month (a fraction, e.g. 1/2).",
-  "findings.mechanic_majority": "Visits that must show the mechanic: more than this share.",
-  "findings.out_of_stock_max": "Visits that may be out of stock: at most this share.",
+  "findings.coverage_min": "Rule 5, insufficient evidence: share of the agreement's stores that must be visited that month (1/2).",
+  "findings.mechanic_majority": "Rule 6, below compliance: a store complies when more than this share of its visits show the mechanic.",
+  "findings.out_of_stock_max": "Rule 6, below compliance: and no more than this share of its visits show out_of_stock.",
   "data_quality.gate": "On: a line resting on an error goes to Review data, not filed.",
   "agent.case_cap": "At most this many lines get an agent's brief per run.",
   "chat.cache_answers": "Answer a repeated question from the cache.",
@@ -174,6 +175,7 @@ export function RulesView() {
         <Badge tone="purple">{`version ${r.data.version}`}</Badge>
         Each change is checked, written to usecase/rules.yaml and used by the next run. The same rules can be changed from Inspect ShelfGuard, e.g. "set data_quality.gate true".
       </div>
+      <FindingRules />
       {top.length > 0 && (
         <Section title="General settings" icon={SlidersHorizontalIcon}>
           {top.map(([k, v]) => (
@@ -193,6 +195,29 @@ export function RulesView() {
         ))}
       </div>
     </>
+  );
+}
+
+/** The statement's finding rules: checked in this order, the first that applies decides; none applies, it is valid */
+function FindingRules() {
+  const rows = FINDING_RULES.map((r, i) => ({ n: r.key === "valid" ? "" : String(i + 1), ...r }));
+  return (
+    <Section title="The finding rules, in the order they are checked" icon={ListChecksIcon} aside={<span className="small muted">fixed by the problem statement</span>}>
+      <DataTable
+        label="The finding rules"
+        rows={rows}
+        rowKey={(r) => r.key}
+        columns={[
+          { key: "n", label: "Rule" },
+          { key: "label", label: "Finding", render: (r) => <b>{r.label}</b> },
+          { key: "finding", label: "Outcome" },
+          { key: "rule", label: "When it applies", render: (r) => <span className="small">{r.rule.replace(/^Rule \d+: /, "")}</span> },
+        ]}
+      />
+      <p className="small muted" style={{ margin: "10px 0 0" }}>
+        Compliance is measured per deduction month, on visits to the agreement's stores. A store complies only if more than half its visits show the agreed mechanic and no more than half show out_of_stock. A rep's note can turn a ticked box into "not there", never the reverse. Sales lift is supporting evidence only. A dispute is filed automatically only when the finding is invalid or partial and the disputable amount is at most ₹2,00,000; everything else goes to the analyst.
+      </p>
+    </Section>
   );
 }
 

@@ -69,12 +69,6 @@
 .sg-table .mono { font-size: 12.5px; }
 
 /* List and detail, side by side (Agreements, the queues) */
-.sg-split { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 16px; align-items: start; }
-.sg-split--narrow { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); }
-@media (max-width: 1000px) { .sg-split, .sg-split--narrow { grid-template-columns: minmax(0, 1fr); } }
-.sg-pane { position: sticky; top: 0; max-height: calc(100vh - 200px); min-height: 320px; display: grid; grid-template-rows: auto minmax(0, 1fr); border-radius: var(--aui-radius-lg); background: var(--page-surface); box-shadow: inset 0 0 0 1px var(--page-line); overflow: hidden; }
-.sg-pane__head { display: grid; gap: 8px; padding: 12px; border-bottom: 1px solid var(--page-line); }
-.sg-pane__list { overflow: auto; padding: 6px; }
 .sg-detail { display: grid; gap: 16px; padding: 22px 24px; border-radius: var(--aui-radius-lg); background: var(--page-surface); box-shadow: inset 0 0 0 1px var(--page-line); min-width: 0; }
 
 /* A list of picks (agreements and their amendments) */
@@ -278,7 +272,6 @@
 .sg-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--aui-radius-lg); background: var(--page-surface); box-shadow: inset 0 0 0 1px var(--page-line); }
 .sg-toolbar__search { flex: 1 1 260px; max-width: 440px; }
 .sg-toolbar__case { min-width: 220px; margin-left: auto; }
-.sg-pane--list { max-height: calc(100vh - 330px); min-height: 360px; grid-template-rows: minmax(0, 1fr); }
 .sg-cell-clip { display: inline-block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 /* The open line: a brand bar on its left edge over the soft tint */
 .sg-table tr[aria-selected="true"] td:first-child { box-shadow: inset 3px 0 0 var(--brand-select); }
@@ -290,12 +283,9 @@
 .sg-block .sg-h3 { margin: 0; }
 .sg-block .sg-quote { background: var(--page-surface); }
 .sg-block .sg-tablewrap { background: var(--page-surface); }
-/* The menu: a grip shows on the place under the pointer, in place of a hint at the foot */
-/* A menu item is a link: the pointer cursor. Only its grip shows the grab cursor, the cue that it can be dragged */
+/* A menu item is a link: the pointer cursor, and nothing drawn over its label. It can still be dragged within its
+   group, or moved with Alt+Up / Alt+Down */
 .sg-menu__item.palette-item, .sg-menu__item.palette-item:active { cursor: pointer; }
-.sg-menu__grip { position: absolute; left: 1px; top: 50%; translate: 0 -50%; display: grid; padding: 4px 2px; color: var(--page-muted); opacity: 0; transition: opacity 0.15s; cursor: grab; }
-.sg-menu__grip:active, .sg-menu__list > li[data-dragging] .sg-menu__grip { cursor: grabbing; }
-.sg-menu__list > li:hover .sg-menu__grip, .sg-menu__item:focus-visible .sg-menu__grip { opacity: 0.7; }
 
 /* Ask ShelfGuard, as a slide-over from the right over the page: the same chat as its page */
 .sg-ask { position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0; border: 0; width: min(640px, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; background: transparent; color: inherit; overflow: visible; }
@@ -357,7 +347,7 @@
 /* The ShelfGuard menu shrunk to a strip of icons (on Configure and KPIs, where the rail is the menu in use): the
    brand tile, then each place's icon, named on hover. The group titles stay for screen readers; a line parts them */
 .sg-menu[data-compact] .phead { grid-template-columns: auto; justify-content: center; padding-inline: 0; }
-.sg-menu[data-compact] :is(.phead__text, .sg-menu__label, .sg-menu__count, .sg-menu__grip) { display: none; }
+.sg-menu[data-compact] :is(.phead__text, .sg-menu__label, .sg-menu__count) { display: none; }
 .sg-menu[data-compact] .palette-group__title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sg-menu[data-compact] .palette-group + .palette-group { border-top: 1px solid var(--page-line); margin-top: 8px; }
 .sg-menu[data-compact] .palette { padding-inline: 6px; }
@@ -464,3 +454,50 @@
 .sg-agent[data-on] { color: var(--brand-select); background: var(--brand-fill); }
 .sg-agent[data-on]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--level-ok); }
 .sg-a h3 .sg-a__by { margin-left: auto; font-weight: 500; }
+
+/* The master filter: one row over the page – retailers, time frame, Clear, and the lines it holds. Tinted while on */
+.sg-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 8px; border-radius: 12px; background: var(--details-bg); box-shadow: inset 0 0 0 1px var(--page-line); }
+.sg-scope[data-active] { background: var(--rail-active-bg); }
+.sg-scope__label { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--page-muted); }
+.sg-scope__pick { position: relative; display: inline-flex; }
+.sg-scope__pick .ui-button__label { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-scope__count { margin-left: auto; padding-right: 4px; font-variant-numeric: tabular-nums; }
+.sg-scope__panel { display: grid; gap: 10px; min-width: 0; }
+.sg-scope__tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.sg-scope__tools .muted { margin-left: auto; }
+.sg-scope__list { list-style: none; margin: 0; padding: 4px; max-height: 300px; overflow-y: auto; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--page-line); }
+.sg-scope__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+.sg-scope__row:hover { background: var(--details-bg); }
+.sg-scope__row input { margin: 0; accent-color: var(--brand-select); }
+.sg-scope__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-scope__fig { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sg-scope__presets { display: grid; gap: 2px; }
+.sg-scope__months { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sg-scope__foot { display: flex; justify-content: flex-end; gap: 8px; }
+.view__inner > .sg-scope { margin: 2px 0 4px; }
+
+/* Full-width lists: one card, one scrollbar (the page's). The table's header sticks to the top of the page as it
+   scrolls; nothing inside scrolls on its own, so there is no second scrollbar to flicker */
+.sg-list { border-radius: var(--aui-radius-lg); background: var(--page-surface); box-shadow: inset 0 0 0 1px var(--page-line); overflow: clip; }
+.sg-list > .sg-tablewrap { overflow: visible; border-radius: 0; box-shadow: none; }
+.sg-list .sg-table th { top: 0; z-index: 2; }
+.sg-list .sg-table td { vertical-align: middle; }
+.sg-list > .sg-error { margin: 16px; }
+.sg-list > :not(.sg-tablewrap):not(.sg-error) { margin: 8px; }
+
+/* What is on screen while the next read loads: it stays, and only dims if the wait is noticeable (no flash) */
+[data-stale] { opacity: 0.55; transition: opacity 0.2s ease 0.18s; }
+.sg-list, .sg-detail { transition: opacity 0.12s ease; }
+
+/* The side panel: from the right, over the page, not modal; its body is the only thing that scrolls in it */
+.sg-side { position: fixed; z-index: 40; top: 0; right: 0; bottom: 0; width: min(clamp(420px, 38vw, 580px), calc(100vw - 48px)); display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--page-surface); border-left: 1px solid var(--page-line); box-shadow: var(--pop-shadow-lg); outline: none; animation: sg-side-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes sg-side-in { from { transform: translateX(32px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sg-side { animation: none; } }
+.sg-side__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--page-line); }
+.sg-side__title { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--page-muted); }
+.sg-side__pos { font-variant-numeric: tabular-nums; padding-right: 4px; }
+.sg-side__body { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+/* A line's or a deal's detail inside the panel: no card of its own, its head sticks to the panel's top */
+.sg-side .sg-detail { padding: 0 24px 28px; border-radius: 0; box-shadow: none; background: transparent; }
+.sg-side .sg-detail .sg-dhead { margin: 0 -24px; padding: 16px 24px 14px; border-radius: 0; }
+.sg-side .sg-skel.sg-detail { padding: 20px 24px; }

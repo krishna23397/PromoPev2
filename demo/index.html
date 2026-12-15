@@ -366,9 +366,9 @@
     const pct = (v) => (v * 100).toFixed(1) + "%";
     const where = { auto_filed: "Filed", analyst: "Needs a person", none: "Left alone", review_data: "REVIEW DATA" };
     const happened = {
-      wrong_stores: "Wrong shop", duplicate: "Charged twice", outside_dates: "Outside the dates",
-      below_compliance: "Offer not kept", over_fee: "Took too much", insufficient_evidence: "Too few visits",
-      no_agreement: "No such deal", valid: "Earned",
+      wrong_stores: "Wrong stores", duplicate: "Duplicate", outside_dates: "Outside dates",
+      below_compliance: "Below compliance", over_fee: "Over fee", insufficient_evidence: "Insufficient evidence",
+      no_agreement: "No agreement", valid: "Valid",
     };
     const sourceName = { agreements: "Agreement", visits: "Visit", deductions: "Earlier line" };
     const STEP_IDS = ["sources", "agreements", "quality", "links", "kpis", "matched", "proof", "filed", "outcomes"];
@@ -424,7 +424,7 @@
       const cards = [
         ["auto_filed", data.filed, "Filed automatically", money(data.filed_inr) + " disputed"],
         ["analyst", data.analyst, "Needs a person", money(data.analyst_inr) + " taken"],
-        ["none", data.valid, "Earned, left alone", money(data.valid_inr) + " taken"],
+        ["none", data.valid, "Valid, not disputed", money(data.valid_inr) + " taken"],
       ];
       if (data.review_data) cards.splice(2, 0, ["review_data", data.review_data, "REVIEW DATA", "held by the data-quality gate"]);
       document.getElementById("counts").innerHTML = cards.map(([route, count, title, sub]) =>

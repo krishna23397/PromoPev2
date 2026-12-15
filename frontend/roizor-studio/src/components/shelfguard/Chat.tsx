@@ -15,8 +15,9 @@ import { TextField } from "@/components/ui/text-field";
 import { ThinkingLoader } from "@/components/ui/thinking-loader";
 import { ToolCallCard } from "@/components/ui/tool-call-card";
 import { Icon } from "@/components/studio/Icon";
-import { CpuIcon, DatabaseZapIcon, FileTextIcon, HandCoinsIcon, HistoryIcon, MessageCircleQuestionIcon, PackageIcon, PlusIcon, ScanSearchIcon, SendIcon, ShieldAlertIcon, ShieldCheckIcon, SlidersHorizontalIcon, SparklesIcon, StoreIcon, TrashIcon, UsersIcon, type IconData } from "@/lib/icons";
+import { CpuIcon, DatabaseZapIcon, FileTextIcon, FilterIcon, HandCoinsIcon, HistoryIcon, MessageCircleQuestionIcon, PackageIcon, PlusIcon, ScanSearchIcon, SendIcon, ShieldAlertIcon, ShieldCheckIcon, SlidersHorizontalIcon, SparklesIcon, StoreIcon, TrashIcon, UsersIcon, type IconData } from "@/lib/icons";
 import { api, higher, humanize, lower, modelName, refreshAll, useApi, type ChatAnswer, type Level, type ModelLabels } from "@/lib/shelfguard";
+import { getScope, scopeBody } from "@/lib/scope";
 import { BarChart, DataTable, Scatter } from "./parts";
 
 type Mode = "ask" | "inspect";
@@ -188,7 +189,7 @@ export function ChatView({ mode }: { mode: Mode }) {
     setTurns([...base, { q }]);
     let turn: Turn;
     try {
-      const a = await api<ChatAnswer>("/api/chat", { method: "POST", body: { mode, question: q, session: id, use_model: useModel && !!provider } });
+      const a = await api<ChatAnswer>("/api/chat", { method: "POST", body: { mode, question: q, session: id, use_model: useModel && !!provider, scope: scopeBody(getScope()) } });
       turn = { q, a };
       if (a.tools.some((x) => x.tool === "set_rule")) refreshAll();
     } catch (e) {
@@ -555,6 +556,11 @@ function Answer({ a, agent }: { a: ChatAnswer; agent?: string }) {
         <Badge className="sg-a__by" tone={byModel ? "purple" : "neutral"} dot>
           {byModel ? `Agent · ${agent || "model"}` : "Offline rules"}
         </Badge>
+        {a.versions?.scope && a.versions.scope !== "all" && (
+          <Badge tone="purple" icon={<Icon icon={FilterIcon} size={12} />} title="The master filter this answer was worked out on: the tools and the model saw only this slice">
+            {a.versions.scope}
+          </Badge>
+        )}
       </h3>
       {search ? <SearchAnswer a={a} /> : <Markdown text={a.text} />}
       {a.chart && a.rows.length > 0 && (a.chart.type === "scatter" ? <Scatter rows={a.chart.points ?? a.rows} x={a.chart.x} y={a.chart.y} id={a.chart.id} /> : <BarChart rows={a.rows} x={a.chart.x} y={a.chart.y} label={CHART_LABEL[a.chart.y] ?? a.chart.label} level={chartLevel(a.chart.y, a.rows)} />)}

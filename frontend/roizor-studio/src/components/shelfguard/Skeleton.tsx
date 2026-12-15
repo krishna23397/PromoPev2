@@ -1,6 +1,6 @@
 /*
  * Skeleton loaders: grey placeholders in the shape of each page, shown while its data loads. They are built from the
- * same cards and grids as the pages (affectUI's Card, report__stats, sg-grid, sg-split, sg-detail), so nothing jumps
+ * same cards and grids as the pages (affectUI's Card, report__stats, sg-grid, sg-list, sg-detail), so nothing jumps
  * when the real content arrives. Screen readers hear one line, "Loading …", and none of the placeholders.
  */
 import type { ReactNode } from "react";
@@ -165,20 +165,6 @@ export function SkDetail({ what }: { what: string }) {
   );
 }
 
-/** The list pane beside a detail: its search row, then the picks */
-export function SkPane({ rows = 9 }: { rows?: number }) {
-  return (
-    <div className="sg-pane">
-      <div className="sg-pane__head">
-        <Sk height={32} round={8} />
-      </div>
-      <div className="sg-pane__list">
-        <SkList n={rows} />
-      </div>
-    </div>
-  );
-}
-
 /* ---------- One per page, in the page's own layout ---------- */
 
 export function OverviewSkeleton() {
@@ -246,10 +232,7 @@ export function VisitsSkeleton() {
     <Skeleton what="Reading the visits and the till">
       <SkKpis n={4} />
       <SkSection title={150}><SkLines n={3} /></SkSection>
-      <div className="sg-split">
-        <SkPane />
-        <div className="sg-detail"><SkLines n={8} /></div>
-      </div>
+      <div className="sg-list"><SkTable rows={10} cols={6} /></div>
     </Skeleton>
   );
 }

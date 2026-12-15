@@ -8,7 +8,7 @@
  * - Deal products with no units in a week: the per-product view of stock the visits (one box per shop) can't give.
  * Read-only: the finding rules still decide from the visits alone.
  */
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -19,6 +19,7 @@ import { CircleAlertIcon, IndianRupeeIcon, PackageIcon, ReceiptIcon, SearchIcon,
 import { navigate } from "@/lib/router";
 import { lower, num, sectionPath, useApi, type FlaggedVisit, type VisitsReview } from "@/lib/shelfguard";
 import { DataTable, ErrorBox, Kpi, Section } from "./parts";
+import { SidePanel, neighbours } from "./SidePanel";
 import { VisitsSkeleton } from "./Skeleton";
 
 const TONE = { error: "danger", warn: "warning", info: "neutral" } as const;
@@ -44,12 +45,14 @@ export function VisitsView({ id }: { id: string | null }) {
       return fits && hit;
     });
   }, [data, kind, q, errorKinds]);
-  if (r.error) return <ErrorBox error={r.error} />;
+  const close = useCallback(() => navigate(sectionPath("visits")), []);
+  if (r.error && !data) return <ErrorBox error={r.error} />;
   if (!data) return <VisitsSkeleton />;
   const t = data.totals;
   const errors = data.visits.filter((v) => v.problems.some((p) => errorKinds.includes(p.kind))).length;
   const pick = (k: string) => setKind(kind === k ? "" : k);
   const current = id ? data.visits.find((v) => v.visit_id === id) ?? null : null;
+  const near = neighbours(rows, (v) => v.visit_id, id);
 
   return (
     <>
@@ -76,48 +79,62 @@ export function VisitsView({ id }: { id: string | null }) {
         </p>
       </Section>
 
-      <div className="sg-split">
-        <div className="sg-pane" style={{ maxHeight: "calc(100vh - 150px)" }}>
-          <div className="sg-pane__head">
-            <TextField size="sm" placeholder="Search V000412, S025, A009, D008 or the note" value={q} onChange={(e) => setQ(e.target.value)} prefix={<Icon icon={SearchIcon} size={14} />} clearable onClear={() => setQ("")} aria-label="Search visits" />
-            <Select
-              size="sm"
-              aria-label="Check"
-              value={kind}
-              onChange={setKind}
-              options={[
-                { value: "", label: `Every flagged visit (${num(data.visits.length)})` },
-                ...TILES.map((k) => ({ value: k, label: `${label[k]?.label ?? k} (${label[k]?.count ?? 0})` })),
-                { value: ERRORS, label: `Data errors (${errors})` },
-              ]}
-            />
-            <span className="small muted">{`${num(rows.length)} visits`}</span>
-          </div>
-          <div className="sg-pane__list" style={{ padding: 0 }}>
-            <DataTable<FlaggedVisit>
-              flat
-              label="Flagged visits"
-              rows={rows}
-              rowKey={(v) => `${v.visit_id}-${v.date}-${v.store_id}`}
-              selected={current ? `${current.visit_id}-${current.date}-${current.store_id}` : null}
-              onRow={(v) => navigate(sectionPath("visits", v.visit_id))}
-              columns={[
-                { key: "visit_id", label: "Visit", render: (v) => <b className="mono">{v.visit_id}</b> },
-                { key: "store_id", label: "Shop", render: (v) => <span className="mono">{v.store_id}</span> },
-                { key: "date", label: "Date", render: (v) => <span className="small sg-nowrap">{v.date}</span> },
-                { key: "problems", label: "What's wrong", render: (v) => <span className="small">{v.problems.map((p) => label[p.kind]?.label ?? p.kind).join(" · ")}</span> },
-              ]}
-            />
-          </div>
-        </div>
+      <div className="sg-toolbar">
+        <TextField size="sm" className="sg-toolbar__search" placeholder="Search V000412, S025, A009, D008 or the note" value={q} onChange={(e) => setQ(e.target.value)} prefix={<Icon icon={SearchIcon} size={14} />} clearable onClear={() => setQ("")} aria-label="Search visits" />
+        <Select
+          size="sm"
+          className="sg-toolbar__case"
+          aria-label="Check"
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: "", label: `Every flagged visit (${num(data.visits.length)})` },
+            ...TILES.map((k) => ({ value: k, label: `${label[k]?.label ?? k} (${label[k]?.count ?? 0})` })),
+            { value: ERRORS, label: `Data errors (${errors})` },
+          ]}
+        />
+        <span className="small muted">{`${num(rows.length)} visits`}</span>
+      </div>
+      <div className="sg-list" data-stale={r.stale || undefined}>
+        {rows.length ? (
+          <DataTable<FlaggedVisit>
+            flat
+            label="Flagged visits"
+            rows={rows}
+            limit={5000}
+            rowKey={(v) => `${v.visit_id}-${v.date}-${v.store_id}`}
+            selected={current ? `${current.visit_id}-${current.date}-${current.store_id}` : null}
+            onRow={(v) => navigate(sectionPath("visits", v.visit_id))}
+            columns={[
+              { key: "visit_id", label: "Visit", render: (v) => <b className="mono">{v.visit_id}</b> },
+              { key: "store_id", label: "Shop", render: (v) => <span className="mono">{v.store_id}</span> },
+              { key: "date", label: "Date", render: (v) => <span className="small sg-nowrap">{v.date}</span> },
+              { key: "agreement_id", label: "Deal", render: (v) => (v.agreement_id ? <span className="mono small">{v.agreement_id}</span> : <span className="muted">–</span>) },
+              { key: "problems", label: "What's wrong", render: (v) => <span className="small">{v.problems.map((p) => label[p.kind]?.label ?? p.kind).join(" · ")}</span> },
+              { key: "rep_notes", label: "Rep's note", render: (v) => <span className="small muted sg-cell-clip">{v.rep_notes || "–"}</span> },
+            ]}
+          />
+        ) : (
+          <EmptyState icon={StoreIcon} title="No flagged visits here" text="Nothing matches the search and the check picked." />
+        )}
+      </div>
+      <SidePanel
+        open={!!id}
+        onClose={close}
+        title={id ? `Visit ${id}` : "Visit"}
+        itemKey={id}
+        position={near.index >= 0 ? `${num(near.index + 1)} of ${num(rows.length)}` : undefined}
+        onPrev={near.prev ? () => navigate(sectionPath("visits", near.prev!.visit_id)) : undefined}
+        onNext={near.next ? () => navigate(sectionPath("visits", near.next!.visit_id)) : undefined}
+      >
         {current ? (
           <VisitDetail v={current} label={label} />
         ) : (
           <div className="sg-detail">
-            <EmptyState icon={StoreIcon} title={id ? `${id} has nothing flagged` : "Pick a visit"} text="What the rep reported, what doesn't add up, and the sales lines that show it." />
+            <EmptyState icon={StoreIcon} title={`${id} has nothing flagged`} text="Only visits with a problem are listed here." />
           </div>
         )}
-      </div>
+      </SidePanel>
 
       <Section title="Promoted products that sold nothing in a week" icon={PackageIcon} aside={<span className="small muted">{`${num(data.stock.length)} product-weeks`}</span>}>
         <p className="small muted" style={{ margin: 0 }}>

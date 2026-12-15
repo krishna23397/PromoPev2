@@ -17,7 +17,6 @@ import {
   DashboardIcon,
   DatabaseIcon,
   DatabaseZapIcon,
-  GripIcon,
   GaugeIcon,
   HandCoinsIcon,
   InboxIcon,
@@ -103,7 +102,7 @@ export function SectionPanel({ active, counts, compact, onToggle }: { active: Se
           <p className="phead__sub small muted">Trade promotions (CPG)</p>
         </span>
       </div>
-      <ScrollArea className="panel__body" fade>
+      <ScrollArea className="panel__body">
         <div className="palette">
           {NAV_GROUPS.map((g) => (
             <section key={g.id} className="palette-group" aria-labelledby={`sg-nav-${g.id}`}>
@@ -144,9 +143,6 @@ export function SectionPanel({ active, counts, compact, onToggle }: { active: Se
                         onClick={() => navigate(sectionPath(id))}
                         onKeyDown={(e) => onKey(e, g.id, id)}
                       >
-                        <span className="sg-menu__grip" aria-hidden>
-                          <Icon icon={GripIcon} size={12} />
-                        </span>
                         <span className="sg-menu__label">{s.label}</span>
                         {count && count.value > 0 && <Badge className="sg-menu__count" count={count.value} max={999} tone={count.tone ?? "neutral"} />}
                       </Button>

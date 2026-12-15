@@ -18,8 +18,9 @@ from typing import Any
 
 import duckdb
 
-from shelfguard.assistant.data import Data, load
+from shelfguard.assistant.data import Data, load, scoped
 from shelfguard.csvdata import money
+from shelfguard.scope import EVERYTHING, Scope
 
 BASELINE_WEEKS = 8
 
@@ -86,8 +87,11 @@ def _lift(data: Data) -> dict[str, dict[str, Any]]:
     return lift
 
 
-def kpi_report(data_dir: Path, results_path: Path) -> dict[str, Any]:
-    data = load(data_dir, results_path)
+def kpi_report(
+    data_dir: Path, results_path: Path, scope: Scope = EVERYTHING
+) -> dict[str, Any]:
+    """Every KPI for the master filter's retailers and months (the whole data by default)."""
+    data = scoped(load(data_dir, results_path), scope)
     results = data.results
 
     # Money: what the retailers took, and where each line went

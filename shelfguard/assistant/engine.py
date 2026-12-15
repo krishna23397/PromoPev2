@@ -16,7 +16,7 @@ from typing import Any
 
 from contract.model import Model
 from shelfguard.assistant import guard
-from shelfguard.assistant.data import load
+from shelfguard.assistant.data import load, scoped
 from shelfguard.assistant.memory import Memory
 from shelfguard.assistant.planner import (
     PROMPT_VERSION,
@@ -27,6 +27,7 @@ from shelfguard.assistant.planner import (
 from shelfguard.assistant.rag import build
 from shelfguard.assistant.tools import BY_NAME, REGISTRY_VERSION, Ctx
 from shelfguard.rules_config import load_rules, root_dir, ruleset, version
+from shelfguard.scope import EVERYTHING, Scope
 
 _TOOL_CACHE: dict[str, dict[str, Any]] = {}
 
@@ -66,6 +67,7 @@ def answer(
     *,
     session: str = "default",
     model: Model | None = None,
+    scope: Scope = EVERYTHING,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     root = root or root_dir()
@@ -129,8 +131,16 @@ def answer(
     data = load(
         data_dir, results_path, rule_set, str(rules["standardize"]["date_order"])
     )
+    # The master filter: every tool, and the model, sees the slice only.
+    data = scoped(data, scope)
     versions["data"] = data.version
-    trace.span("load_data", step, f"version {data.version}")
+    versions["scope"] = data.scope_text or "all"
+    trace.span(
+        "load_data",
+        step,
+        f"version {data.version}"
+        + (f"; filter {data.scope_text}" if data.scope_text else ""),
+    )
 
     remembered = memory.entities(session)
     found = slots(text, data.retailers, remembered, data.id_widths())

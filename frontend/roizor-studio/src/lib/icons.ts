@@ -38,6 +38,7 @@ import {
   ClipboardList,
 
   ChevronDown,
+  ChevronUp,
   CircleMinus,
   Clock,
   Code,
@@ -159,6 +160,7 @@ export const HistoryIcon = lu(History);
 export const FlaskIcon = lu(FlaskConical);
 export const ClipboardListIcon = lu(ClipboardList);
 export const ChevronDownIcon = lu(ChevronDown);
+export const ChevronUpIcon = lu(ChevronUp);
 export const SkipIcon = lu(CircleMinus);
 export const ClockIcon = lu(Clock);
 export const CodeIcon = lu(Code);

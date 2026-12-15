@@ -209,8 +209,16 @@ def system_prompt(mode: str, data: Any = None) -> str:
         "rules, data quality, techniques, cost, security and where it is agentic."
     )
     examples = ASK_EXAMPLES if mode == "ask" else INSPECT_EXAMPLES
+    scope_text = getattr(data, "scope_text", "") if data is not None else ""
+    scope = (
+        f"Master filter in force: {scope_text}. Every table and tool holds only this slice, "
+        "so answer for it and say so in one short clause; never guess about data outside it.\n\n"
+        if scope_text
+        else ""
+    )
     return (
         f"{who}\n\n"
+        f"{scope}"
         "How to work, every time:\n"
         "1. Understand. Restate the question to yourself as: the measure (visits, ₹ deducted, compliance %, "
         "units), the grouping (store, retailer, deal, rep, month), any filter (a retailer, a deal, a month) "

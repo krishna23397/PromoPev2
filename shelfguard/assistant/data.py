@@ -12,8 +12,8 @@ import hashlib
 import json
 import re
 import threading
-from collections import defaultdict
-from dataclasses import dataclass, field
+from collections import OrderedDict, defaultdict
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,7 @@ from shelfguard.notes import (
 )
 from shelfguard.rules import _index_visits, _visits_by_store
 from shelfguard.ruleset import DEFAULT, RuleSet, over
+from shelfguard.scope import Scope
 from shelfguard.standardize import DEFAULT_DATE_ORDER
 
 # The only files a tool may read from a data folder. `_key/` is never on it.
@@ -113,6 +114,11 @@ class Data:
     store_months: list[StoreMonth] = field(default_factory=list)
     agreement_text: dict[str, str] = field(default_factory=dict)
     date_order: str = DEFAULT_DATE_ORDER
+    # The master filter this view covers ("all" for the whole data), and, when it is
+    # narrower, the stores whose weekly sales the SQL tool may read.
+    scope: str = "all"
+    scope_text: str = ""
+    scope_stores: frozenset[str] | None = None
 
     def id_widths(self) -> dict[str, int]:
         """Digits after the prefix, as this data writes its ids (S0001 -> 4)."""
@@ -276,6 +282,74 @@ def load(
         _CACHE.clear()
         _CACHE[key] = data
         return data
+
+
+_SCOPED: OrderedDict[tuple[str, str], Data] = OrderedDict()
+_SCOPED_MAX = 16
+
+
+def scoped(data: Data, scope: Scope) -> Data:
+    """The same tables cut to the master filter's retailers and months.
+
+    Every tool, the SQL tool included, then reads the slice only, so an answer costs
+    what the slice holds. Kept per data version and scope (the last 16 slices).
+    """
+
+    if scope.everything:
+        return data
+    key = (data.version, scope.key())
+    with _LOCK:
+        hit = _SCOPED.get(key)
+        if hit is not None:
+            _SCOPED.move_to_end(key)
+            return hit
+    stores = {
+        store_id: row
+        for store_id, row in data.stores.items()
+        if scope.has_retailer(row.get("retailer_id", ""))
+    }
+    deductions = [d for d in data.deductions if scope.contains(d.retailer_id, d.month)]
+    agreements = [
+        a
+        for a in data.agreements
+        if scope.has_retailer(a.retailer_id) and scope.overlaps(a.start, a.end)
+    ]
+    kept_agreements = {a.agreement_id for a in agreements}
+    kept_lines = {d.deduction_id for d in deductions}
+    view = replace(
+        data,
+        version=f"{data.version}~{hashlib.sha256(scope.key().encode()).hexdigest()[:8]}",
+        deductions=deductions,
+        visits=[
+            v
+            for v in data.visits
+            if v.store_id in stores and scope.has_month(v.day.strftime("%Y-%m"))
+        ],
+        agreements=agreements,
+        stores=stores,
+        retailers={
+            rid: name for rid, name in data.retailers.items() if scope.has_retailer(rid)
+        },
+        sales_units={s: u for s, u in data.sales_units.items() if s in stores},
+        sales_stores=frozenset(s for s in data.sales_stores if s in stores),
+        results={k: v for k, v in data.results.items() if k in kept_lines},
+        store_months=[
+            m for m in data.store_months if scope.contains(m.retailer_id, m.month)
+        ],
+        agreement_text={
+            stem: text
+            for stem, text in data.agreement_text.items()
+            if stem.split("_amend_")[0] in kept_agreements
+        },
+        scope=scope.key(),
+        scope_text=scope.describe(data.retailers),
+        scope_stores=frozenset(stores),
+    )
+    with _LOCK:
+        _SCOPED[key] = view
+        while len(_SCOPED) > _SCOPED_MAX:
+            _SCOPED.popitem(last=False)
+    return view
 
 
 def contradiction(visit: Visit, ruleset: RuleSet = DEFAULT) -> bool:

@@ -19,7 +19,8 @@ import { Icon } from "@/components/studio/Icon";
 import { ChartColumnIcon, ClockIcon, CpuIcon, FlaskIcon, GaugeIcon, MicroscopeIcon, PlayIcon, ScanSearchIcon, ShieldCheckIcon, WorkflowIcon } from "@/lib/icons";
 import { openPipelineInStudio } from "@/lib/pipeline";
 import { navigate } from "@/lib/router";
-import { STEPS, higher, lower, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type Connectors, type Job, type Metrics, type ModelLabels, type Overview, type RunConfig, type Score } from "@/lib/shelfguard";
+import { STEPS, higher, lower, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type Connectors, type Job, type Metrics, type ModelLabels, type Overview, type RunConfig, type ScopeChoices, type Score } from "@/lib/shelfguard";
+import { isEverything, retailerText, scopeBody, spanText, useScope } from "@/lib/scope";
 import { AlreadyDone, BarChart, DataTable, ErrorBox, Kpi, Section, StatusIcon } from "./parts";
 import { MetricsSkeleton, ResearchSkeleton, RunSkeleton } from "./Skeleton";
 
@@ -40,6 +41,13 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
   const conn = useApi<Connectors>("/api/connectors");
   const [form, setForm] = useState<RunConfig | null>(null);
   const [err, setErr] = useState("");
+  // The master filter: on, the run reads only its slice (on by default while a filter is set)
+  const scope = useScope();
+  const filtered = !isEverything(scope);
+  const [onlyFilter, setOnlyFilter] = useState(true);
+  const choices = useApi<ScopeChoices>("/api/scope");
+  const names = Object.fromEntries((choices.data?.retailers ?? []).map((r) => [r.id, r.name]));
+  const runScope = filtered && onlyFilter ? scopeBody(scope) : null;
   useEffect(() => {
     if (cfg.data && !form) setForm({ ...cfg.data.defaults, ...(cfg.data.current?.source ? cfg.data.current : {}) });
   }, [cfg.data, form]);
@@ -51,7 +59,7 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
   const start = async () => {
     setErr("");
     try {
-      await onRun(form);
+      await onRun({ ...form, scope: runScope });
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -95,7 +103,7 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
             options={[
               { value: "normalized", label: "Normalized codes (best)", description: "Codes with spaces allowed, else shops and month" },
               { value: "literal", label: "Exact text only", description: "Misses a code split by a space" },
-              { value: "fuzzy", label: "Fuzzy", description: "Files earned lines: for comparison only" },
+              { value: "fuzzy", label: "Fuzzy", description: "Files valid lines: for comparison only" },
               { value: "cascade", label: "Cascade (rule, then model)", description: provider ? "The model sees only the uncertain lines" : "Needs a model in .env", disabled: !provider },
               { value: "llm", label: "Model on every line", description: provider ? "Batched 10 a call" : "Needs a model in .env", disabled: !provider },
             ]}
@@ -124,16 +132,26 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
             <Switch label="Data-quality gate" description="Hold lines that rest on an error for Review data" checked={form.data_quality_gate} onChange={(e) => set("data_quality_gate", e.target.checked)} />
             <Switch label="Use the model from .env" description={provider ? modelsLine(cfg.data.models, provider) : "No MODEL_PROVIDER set: runs offline"} checked={form.use_model && !!provider} disabled={!provider} onChange={(e) => set("use_model", e.target.checked)} />
           </div>
+          {filtered && (
+            <div className="sg-form__full">
+              <Switch
+                label={`Only the filter: ${retailerText(scope, names)} · ${spanText(scope)}`}
+                description="The blocks, and the model, read only these retailers and months. Every finding rule reads lines of one retailer and one month, so these lines get the same result as in a full run; every other line keeps its last result."
+                checked={onlyFilter}
+                onChange={(e) => setOnlyFilter(e.target.checked)}
+              />
+            </div>
+          )}
           <div className="sg-form__full sg-form__actions">
             <Button variant="primary" icon={<Icon icon={PlayIcon} />} loading={busy} disabled={busy} onClick={start}>
-              {busy ? "Running…" : "Run the 9 blocks"}
+              {busy ? "Running…" : runScope ? "Run the 9 blocks on the filter" : "Run the 9 blocks"}
             </Button>
             <Button variant="ghost" onClick={() => setForm({ ...cfg.data!.defaults })} disabled={busy}>Defaults</Button>
             {err && <span className="small sev-error">{err}</span>}
           </div>
           {job?.already && !busy && (
             <div className="sg-form__full">
-              <AlreadyDone already={job.already} busy={busy} onForce={() => onRun({ ...form, force: true }).catch((e: Error) => setErr(e.message))} />
+              <AlreadyDone already={job.already} busy={busy} onForce={() => onRun({ ...form, scope: runScope, force: true }).catch((e: Error) => setErr(e.message))} />
             </div>
           )}
         </div>
@@ -193,7 +211,7 @@ export function ResearchView({ overview }: { overview: Overview | null }) {
     <>
       <div className="report__stats">
         <Kpi icon={FlaskIcon} label="Best technique" value={best.replace(" (chosen)", "")} note="passes the test, most accurate, then cheapest" />
-        <Kpi icon={ShieldCheckIcon} label="Its match accuracy" value={pct(bestRow?.match_accuracy)} level={higher(bestRow?.match_accuracy, 0.9, 0.9)} criterion="the test needs 90% or more" note={`finding ${pct(bestRow?.finding_accuracy)} · ${bestRow?.valid_filed ?? 0} earned lines filed`} />
+        <Kpi icon={ShieldCheckIcon} label="Its match accuracy" value={pct(bestRow?.match_accuracy)} level={higher(bestRow?.match_accuracy, 0.9, 0.9)} criterion="the test needs 90% or more" note={`finding ${pct(bestRow?.finding_accuracy)} · ${bestRow?.valid_filed ?? 0} valid lines filed`} />
         <Kpi icon={ClockIcon} label="Time for every line" value={`${bestRow?.wall_s?.toFixed(3) ?? "–"} s`} note={`${bestRow?.ms_per_line ?? "–"} ms a line · ${b.data.deductions ?? ""} lines`} />
         <Kpi icon={CpuIcon} label="Cost" value={`$${(bestRow?.cost_usd ?? 0).toFixed(4)}`} note={`${bestRow?.model_calls ?? 0} model calls · ${bestRow?.cpu_s?.toFixed(3)} s CPU`} />
       </div>
@@ -208,7 +226,7 @@ export function ResearchView({ overview }: { overview: Overview | null }) {
             { key: "method", label: "Method", render: (r) => <b>{r.method}</b> },
             { key: "match_accuracy", label: "Match", num: true, render: (r) => (r.ran ? pct(r.match_accuracy) : <span className="muted small">{r.why ?? "not run"}</span>) },
             { key: "finding_accuracy", label: "Finding", num: true, render: (r) => (r.ran ? pct(r.finding_accuracy) : "") },
-            { key: "valid_filed", label: "Earned filed", num: true, render: (r) => (r.ran ? <span className={r.valid_filed ? "sev-error" : undefined}>{r.valid_filed}</span> : "") },
+            { key: "valid_filed", label: "Valid filed", num: true, render: (r) => (r.ran ? <span className={r.valid_filed ? "sev-error" : undefined}>{r.valid_filed}</span> : "") },
             { key: "passed", label: "Pass", render: (r) => (r.ran ? <StatusIcon status={r.passed ? "pass" : "fail"} /> : "") },
             { key: "wall_s", label: "Wall s", num: true, render: (r) => (r.ran ? r.wall_s?.toFixed(3) : "") },
             { key: "cpu_s", label: "CPU s", num: true, render: (r) => (r.ran ? r.cpu_s?.toFixed(3) : "") },
@@ -219,7 +237,7 @@ export function ResearchView({ overview }: { overview: Overview | null }) {
         />
         <div className="sg-grid sg-grid--2">
           <BarChart rows={ran.map((m) => ({ method: m.method.replace(" (chosen)", ""), match: Math.round((m.match_accuracy ?? 0) * 1000) / 10 }))} x="method" y="match" label="Deductions matched to the right deal (%)" />
-          <BarChart rows={ran.map((m) => ({ method: m.method.replace(" (chosen)", ""), filed: m.valid_filed ?? 0 }))} x="method" y="filed" label="Earned lines filed (must be 0)" />
+          <BarChart rows={ran.map((m) => ({ method: m.method.replace(" (chosen)", ""), filed: m.valid_filed ?? 0 }))} x="method" y="filed" label="Valid lines filed (must be 0)" />
         </div>
       </Section>
 
@@ -261,7 +279,7 @@ export function ResearchView({ overview }: { overview: Overview | null }) {
             <Tile v={`${pct(score.match_accuracy)}`} l={`right deal (${score.match_hits}/${score.with_agreement}), need 90%`} />
             <Tile v={`${pct(score.finding_accuracy)}`} l={`right finding on planted lines (${score.finding_hits}/${score.planted}), need 85%`} />
             <Tile v={`${pct(score.auto_rate)}`} l={`filed automatically (${score.auto_hits}), need 60%`} />
-            <Tile v={String(score.valid_filed)} l="earned lines filed, need 0" />
+            <Tile v={String(score.valid_filed)} l="valid lines filed, need 0" />
             <Tile v={String(score.evidence_gaps)} l="filings without evidence, need 0" />
           </div>
           {(misses.data?.misses ?? []).length > 0 ? (

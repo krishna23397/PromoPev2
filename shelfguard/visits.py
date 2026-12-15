@@ -30,6 +30,7 @@ from shelfguard.agreements import load_agreements
 from shelfguard.models import AgreementView
 from shelfguard.notes import notes_cancel_price
 from shelfguard.quality import scan
+from shelfguard.scope import EVERYTHING, Scope, month_of
 
 # A month sells "normally" when its units per week reach this share of the
 # weekly average in the 8 weeks before the deal.
@@ -171,14 +172,37 @@ def _cite(
 
 
 def review_visits(
-    data_dir: Path, root: Path | None = None, results_path: Path | None = None
+    data_dir: Path,
+    root: Path | None = None,
+    results_path: Path | None = None,
+    scope: Scope = EVERYTHING,
 ) -> dict[str, Any]:
-    """Every visit with a problem, the evidence for it, and the totals. Changes nothing."""
+    """Every visit with a problem, the evidence for it, and the totals. Changes nothing.
+
+    Under a master filter, only the visits to its retailers' stores in its months, and
+    the deals of those retailers that run in those months, are read."""
 
     stores = _rows(data_dir / "stores.csv")
     known = {row["store_id"] for row in stores}
     agreements = load_agreements(data_dir / "agreements", stores)
     visits = _rows(data_dir / "visits.csv")
+    if not scope.everything:
+        in_scope = {
+            row["store_id"]
+            for row in stores
+            if scope.has_retailer(row.get("retailer_id", ""))
+        }
+        visits = [
+            v
+            for v in visits
+            if v.get("store_id") in in_scope
+            and scope.has_month(month_of(v.get("date")))
+        ]
+        agreements = [
+            a
+            for a in agreements
+            if scope.has_retailer(a.retailer_id) and scope.overlaps(a.start, a.end)
+        ]
     sales = _Sales(
         _deal_sales(
             data_dir / "sales_weekly.csv",
@@ -348,6 +372,8 @@ def review_visits(
                 for week, (units, price) in sorted(
                     sales.deal_weeks(store, product, deal).items()
                 ):
+                    if not scope.has_month(month_of(week)):
+                        continue
                     if units <= 0:
                         stock.append(
                             {
