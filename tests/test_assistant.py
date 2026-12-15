@@ -682,3 +682,42 @@ def test_the_chat_settings_are_checked(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="session_question_limit"):
         load_rules(tmp_path)
     assert load_rules(ROOT)["chat"]["session_question_limit"] == 20
+
+
+def test_a_named_id_alone_does_not_skip_the_model(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """ "Products for S025, breakdown of sales" names a store, but its profile holds no
+    sales by product: the rules are not sure, so the model answers."""
+    model = FakeModel(
+        [
+            _step("store_profile", {"store_id": "S025"}),
+            _step("answer", text="Here is what S025 sold."),
+        ]
+    )
+    reply = ask(
+        promo,
+        tmp_path,
+        "what are the products for S025 need breakdown of sales",
+        model=model,
+    )
+    assert reply["route"] == "model"
+    assert len(model.seen) == 2
+
+
+def test_extra_words_send_a_keyword_question_to_the_model(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    model = FakeModel(
+        [
+            _step("out_of_stock", {"top_n": 3}),
+            _step("answer", text="These shops run out of stock most."),
+        ]
+    )
+    reply = ask(
+        promo,
+        tmp_path,
+        "Shops having more out of stock and their sales by product",
+        model=model,
+    )
+    assert reply["route"] == "model"

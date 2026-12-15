@@ -109,14 +109,149 @@ class Plan:
     # How sure the rules are: the length of the question's words that named the first
     # tool; an id or a follow-up is SURE; 0 when nothing matched and it fell to search.
     score: int = 0
+    # Every word of the question is one the first tool answers (its keywords and name)
+    # or a word any question has. Only then may the rules answer instead of the model:
+    # "products for S116, breakdown of sales" names a store but asks what the store's
+    # profile does not hold, so it is not covered.
+    covered: bool = False
 
 
 SURE = 100
 
+# Words any question may have, that say nothing about which data it wants
+_GENERIC = set(
+    [
+        "a",
+        "an",
+        "the",
+        "of",
+        "for",
+        "in",
+        "on",
+        "at",
+        "to",
+        "from",
+        "by",
+        "with",
+        "and",
+        "or",
+        "not",
+        "no",
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "do",
+        "does",
+        "did",
+        "have",
+        "has",
+        "having",
+        "had",
+        "what",
+        "which",
+        "who",
+        "whom",
+        "where",
+        "when",
+        "how",
+        "many",
+        "much",
+        "more",
+        "most",
+        "less",
+        "least",
+        "fewer",
+        "fewest",
+        "best",
+        "worst",
+        "top",
+        "bottom",
+        "high",
+        "higher",
+        "highest",
+        "low",
+        "lower",
+        "lowest",
+        "show",
+        "list",
+        "give",
+        "tell",
+        "me",
+        "us",
+        "our",
+        "we",
+        "their",
+        "them",
+        "they",
+        "it",
+        "its",
+        "this",
+        "that",
+        "these",
+        "those",
+        "there",
+        "here",
+        "all",
+        "any",
+        "each",
+        "every",
+        "per",
+        "please",
+        "need",
+        "want",
+        "see",
+        "get",
+        "can",
+        "could",
+        "would",
+        "should",
+        "will",
+        "i",
+        "my",
+        "your",
+        "about",
+        "than",
+        "then",
+        "also",
+        "only",
+        "just",
+        "very",
+        "store",
+        "shop",
+        "retailer",
+        "month",
+        "amount",
+    ]
+)
+
+
+def _stem(word: str) -> str:
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
+def _words(text: str) -> set[str]:
+    return {_stem(word) for word in re.findall(r"[a-z]{2,}", text.lower())}
+
+
+def _covers(tool_name: str, text: str, known: set[str]) -> bool:
+    tool = BY_NAME[tool_name]
+    vocabulary = _words(" ".join(tool.keywords) + " " + tool_name.replace("_", " "))
+    left = _words(text) - vocabulary - {_stem(w) for w in _GENERIC} - known
+    return not left
+
 
 def rule_plan(
-    text: str, mode: str, found: dict[str, Any], previous_tool: str = ""
+    text: str,
+    mode: str,
+    found: dict[str, Any],
+    previous_tool: str = "",
+    known_words: set[str] | frozenset[str] = frozenset(),
 ) -> Plan:
+    """known_words: words a question may carry that are not about the data asked for,
+    such as the retailers' names."""
     lowered = f" {text.lower()} "
     if mode == "inspect":
         setter = re.match(r"\s*set\s+([\w.]+)\s*(?:=|to)?\s*(.+?)\s*$", text, re.I)
@@ -162,7 +297,13 @@ def rule_plan(
             "search",
             {"query": text, **{k: v for k, v in found.items() if k == "top_n"}},
         )
-    return Plan(calls, "rules", score)
+    # Covered only when keywords chose the tool (not an id alone, not a search)
+    covered = (
+        score != SURE
+        and calls[0][0] != "search"
+        and _covers(calls[0][0], text, {_stem(w) for w in known_words})
+    )
+    return Plan(calls, "rules", score, covered)
 
 
 class Step(BaseModel):

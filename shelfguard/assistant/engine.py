@@ -460,11 +460,16 @@ def answer(
             model, over_budget, route = None, True, "budget"
     # Rules first: when the rule planner is sure (a FAQ, an id, a follow-up, or words
     # that name one tool clearly), the model is not asked at all.
-    rule = rule_plan(text, mode, found, remembered.get(f"last_tool_{mode}", ""))
+    names = {
+        word
+        for name in data.retailers.values()
+        for word in re.findall(r"[a-z]{2,}", str(name).lower())
+    }
+    rule = rule_plan(text, mode, found, remembered.get(f"last_tool_{mode}", ""), names)
+    # Sure: a FAQ, or keywords that name one tool clearly and no word the tool does not
+    # answer. A named id alone is not enough: "products for S116" is not its profile.
     sure = faq_hit is not None or (
-        bool(rule.calls)
-        and rule.calls[0][0] != "search"
-        and rule.score >= int(chat.get("rules_first_min_score") or 0)
+        rule.covered and rule.score >= int(chat.get("rules_first_min_score") or 0)
     )
     held: Model | None = None
     if model is not None and chat.get("rules_first", True) and sure:

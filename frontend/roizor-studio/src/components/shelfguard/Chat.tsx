@@ -300,6 +300,24 @@ export function ChatView({ mode }: { mode: Mode }) {
             </div>
           )}
 
+          {/* Once the chat has started, the ready-made questions stay at its top: still free, still not counted */}
+          {turns.length > 0 && (faq.data?.faqs.length ?? 0) > 0 && (
+            <details className="sg-faqbar" open>
+              <summary>
+                <Icon icon={LightbulbIcon} size={14} />
+                Ready-made answers
+                <Badge tone="success" size="sm">free · not counted</Badge>
+              </summary>
+              <div className="sg-faqbar__list">
+                {faq.data!.faqs.map((f) => (
+                  <button key={f.id} type="button" className="sg-next__q" title={f.text} onClick={() => ask(f.question)} disabled={busy}>
+                    {f.question}
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
+
           {turns.map((t, i) => (
             <div key={i} style={{ display: "grid", gap: 10 }}>
               <p className="sg-q">{t.q}</p>
