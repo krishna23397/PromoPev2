@@ -1,5 +1,7 @@
 # Gradient starter
 
+**Evaluating ShelfGuard?** Start with [docs/RUN_AND_DEPLOY.md](docs/RUN_AND_DEPLOY.md) (run it locally or on Azure, AWS or Google Cloud) and [docs/FEATURES.md](docs/FEATURES.md) (every feature, frontend and backend).
+
 This copy is statement 3, CPG. The use case is ShelfGuard: dispute promotion
 deductions that were not earned. Run it with `make data`, `make check`,
 `make eval`, and `make demo` from this folder. The worked sample under
@@ -35,11 +37,11 @@ same shape as yours: data generator, graph, six blocks, use case, eval, decision
 | `make benchmark [WITH_MODEL=1]` | exact vs fuzzy vs llm vs cascade: accuracy, latency, CPU, cost, every miss |
 | `make quality` | the data-quality scan, per file, with real-world impact |
 | `make rules` | the rules the system runs on. Change one with `uv run python -m shelfguard.rules_config set data_quality.gate true` |
-| `make ui` | the desk, including Ask ShelfGuard / Inspect ShelfGuard, data quality, technique and AI metrics |
+| `make ui` | the desk API; add `--ui frontend/roizor-studio/dist` after `npm run build` to serve the app too (see `docs/RUN_AND_DEPLOY.md`) |
 
 ShelfGuard reads the data as it comes: agreements written as tables, numbered terms or prose, amendments applied in order on top of their base agreement, and dates, amounts and percentages in any written form (`shelfguard/standardize.py`; set `standardize.date_order` to `DMY` or `MDY`). An agreement that is missing a term needed for a decision sends its deductions to REVIEW DATA. The model fills in a missing term only if it can point at the line that says it.
 
-Review notes: `docs/CHECKLIST.md` (every checklist item, its status and where it is in the code), `docs/PROMOPE_REVIEW.md` (where it is agentic and why, business value), `docs/AI_ENGINEERING.md`, `docs/SECURITY.md`.
+Review notes: `docs/RUN_AND_DEPLOY.md` (how to run and deploy), `docs/FEATURES.md` (features and highlights), `docs/CHECKLIST.md` (every checklist item, its status and where it is in the code), `docs/PROMOPE_REVIEW.md` (where it is agentic and why, business value), `docs/AI_ENGINEERING.md`, `docs/SECURITY.md`.
 
 ## Starter repo at a glance
 
