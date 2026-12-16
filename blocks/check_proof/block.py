@@ -554,7 +554,14 @@ class Toolbox:
             + (f" ({decision.reason})" if decision.reason else "")
             + f", route {decision.route}."
         ]
-        if not decision.agreement_ids:
+        incomplete = [
+            item.quote
+            for item in decision.evidence
+            if item.source == "agreements" and "is missing" in (item.quote or "")
+        ]
+        if incomplete:
+            parts.append(f"{incomplete[0]}: fix the deal's document, then run again.")
+        elif not decision.agreement_ids:
             parts.append(
                 "No signed deal matches the reference; ask the retailer which promotion this is."
             )
@@ -571,7 +578,7 @@ class Toolbox:
             )
         if decision.route == "analyst" and decision.disputable_amount:
             parts.append("Above the auto-file limit: approve the dispute pack by hand.")
-        if decision.finding == "insufficient_evidence":
+        if decision.finding == "insufficient_evidence" and not incomplete:
             parts.append(
                 "Too few shops were visited to prove or disprove the deal; schedule visits or ask for proof of performance."
             )

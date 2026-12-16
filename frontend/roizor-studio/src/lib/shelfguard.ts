@@ -140,12 +140,35 @@ export type Terms = {
 };
 export type VisitRow = { visit_id: string; store_id: string; date: string; display: boolean | null; shelf: number | null; price: boolean | null; out_of_stock: boolean | null; notes: string; cited: boolean };
 
+/** A data error a held line rests on: where it is, the row itself, why it counts for this line, and the fix */
+export type DataIssue = {
+  kind: string;
+  file: string;
+  line: number | null;
+  record: string;
+  detail: string;
+  meaning: string;
+  fields: [string, string][];
+  bad_field: string;
+  why: string;
+  fix: string;
+  /** What the page can fix in place; null: fix it at the source */
+  fix_form:
+    | { type: "cell"; column: string; old: string; input: "percent" | "bool" | "date" | "store" }
+    | { type: "delete_copy"; lines: number[] }
+    | { type: "terms"; fields: string[]; suggest: Record<string, string> }
+    | null;
+};
+
 export type DeductionDetail = DeductionRow & {
   evidence: { source: string; id: string; quote: string | null }[];
   sales_context: string;
   data_quality: string;
   signals: string[];
   analyst_brief: string;
+  data_issues?: DataIssue[];
+  held_always?: boolean;
+  brief_by?: "model" | "rules";
   invoice_id: string;
   date: string;
   period_start: string;

@@ -450,6 +450,12 @@ def _read_ledger(data_dir: Path, results_path: Path) -> dict:
             "data_quality": record.get("data_quality") or "",
             "signals": record.get("signals") or [],
             "analyst_brief": record.get("analyst_brief") or "",
+            # A model's brief ends with its tag (check_proof); any other brief is the rule trace.
+            "brief_by": (
+                "model"
+                if "[agent, tools:" in (record.get("analyst_brief") or "")
+                else "rules"
+            ),
             "retailer_id": source.get("retailer_id", ""),
             "invoice_id": source.get("invoice_id", ""),
             "date": source.get("date", ""),
@@ -710,6 +716,219 @@ def trace(row: dict, facts: dict, limit: int) -> dict[str, Any]:
     }
 
 
+_SCAN: dict[str, Any] = {"key": None, "value": []}
+_LABEL = re.compile(r"([a-z_]+) in (\S+?)(?: line (\d+))?(?=;|\s\(|$)")
+
+
+def _scan_cached(data_dir: Path) -> list[dict[str, Any]]:
+    """The data-quality scan of a folder, kept until one of its files changes."""
+
+    from shelfguard.quality import scan
+
+    files = [*data_dir.glob("*.csv"), *data_dir.glob("agreements/*.md")]
+    key = (
+        str(data_dir),
+        max((p.stat().st_mtime_ns for p in files), default=0),
+        len(files),
+    )
+    if _SCAN["key"] != key:
+        _SCAN["key"], _SCAN["value"] = key, scan(data_dir, ROOT)
+    value: list[dict[str, Any]] = _SCAN["value"]
+    return value
+
+
+def _csv_row(path: Path, line: int) -> list[list[str]]:
+    """Line `line` of a CSV (1 = the header) as [column, value] pairs."""
+
+    with path.open(newline="", encoding="utf-8") as handle:
+        for number, values in enumerate(csv.reader(handle), start=1):
+            if number == 1:
+                header = values
+            elif number == line:
+                return [
+                    [name, value] for name, value in zip(header, values, strict=False)
+                ]
+    return []
+
+
+_INPUT = {
+    "shelf_share_pct": "percent",
+    "display_present": "bool",
+    "promo_price_seen": "bool",
+    "out_of_stock": "bool",
+    "date": "date",
+    "store_id": "store",
+}
+
+
+def _fix_form(item: dict[str, Any], lines: list[int]) -> dict[str, Any] | None:
+    """What the page offers to fix this issue in place, or None: fix it at the source."""
+
+    from shelfguard.datafix import TERMS
+
+    kind, fields = item["kind"], dict(item["fields"])
+    column = {
+        "visit_future_date": "date",
+        "visit_unknown_store": "store_id",
+    }.get(kind, item["bad_field"] if kind == "visit_bad_value" else "")
+    if column in _INPUT and item["file"] == "visits.csv":
+        return {
+            "type": "cell",
+            "column": column,
+            "old": fields.get(column, ""),
+            "input": _INPUT[column],
+        }
+    if kind == "visit_duplicate_id" and len(lines) > 1:
+        return {"type": "delete_copy", "lines": lines}
+    if kind == "agreement_missing_fields":
+        missing = re.findall(r"[a-z_]+", item["detail"].replace("Missing", ""))
+        wanted = [f for f in missing if f in TERMS or f in ("start_date", "end_date")]
+        if wanted and len(wanted) == len(missing):
+            if "start_date" in wanted or "end_date" in wanted:
+                wanted = [f for f in wanted if f not in ("start_date", "end_date")]
+                wanted += ["start_date", "end_date"]
+            return {"type": "terms", "fields": wanted, "suggest": {}}
+        return None
+    if kind == "agreement_dates_reversed":
+        found = re.findall(r"\d{4}-\d{2}-\d{2}", item["detail"])
+        suggest: dict[str, str] = {}
+        if len(found) == 2:
+            end, start = date.fromisoformat(found[0]), date.fromisoformat(found[1])
+            # Most often the months were swapped: run from the first of the earlier
+            # month to the last day of the later one.
+            first = end.replace(day=1)
+            nxt = date(start.year + start.month // 12, start.month % 12 + 1, 1)
+            last = date.fromordinal(nxt.toordinal() - 1)
+            suggest = {"start_date": first.isoformat(), "end_date": last.isoformat()}
+        return {
+            "type": "terms",
+            "fields": ["start_date", "end_date"],
+            "suggest": suggest,
+        }
+    return None
+
+
+def incomplete_deals(row: dict[str, Any]) -> dict[str, str]:
+    """Deals the line names that lack a term the rules need: held whatever the gate says."""
+
+    return {
+        item["id"]: item.get("quote") or ""
+        for item in row.get("evidence") or []
+        if item.get("source") == "agreements"
+        and "is missing" in (item.get("quote") or "")
+    }
+
+
+def data_issues(row: dict[str, Any], data_dir: Path) -> list[dict[str, Any]]:
+    """The data errors a held line rests on, each with the row, why it counts and the fix.
+
+    The same links as quality.held_deductions: the deduction's own row, its matched
+    agreements, and visits to those agreements' shops in the deduction's month.
+    """
+
+    from shelfguard.rules_config import load_rules
+
+    hold = set(load_rules(ROOT)["data_quality"]["hold_severities"])
+    month = (row.get("period_start") or "")[:7]
+    agreements = set(row.get("agreement_ids") or [])
+    owner = {
+        store: term["agreement_id"]
+        for term in row.get("terms") or []
+        for store in term.get("stores") or []
+    }
+    named = {
+        (kind, file, int(line) if line else None)
+        for kind, file, line in _LABEL.findall(row.get("data_quality") or "")
+    }
+    incomplete = incomplete_deals(row)
+    out: list[dict[str, Any]] = []
+    seen: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for issue in _scan_cached(data_dir):
+        if issue["severity"] not in hold:
+            continue
+        ids = {a for a in (issue.get("agreement_ids") or "").split("|") if a}
+        own = (
+            issue["file"] == "deductions.csv" and issue.get("id") == row["deduction_id"]
+        )
+        deal = ids & (agreements | set(incomplete))
+        visit = (
+            issue["file"] == "visits.csv"
+            and issue.get("store_id") in owner
+            and issue.get("month") == month
+        )
+        if not (
+            own
+            or deal
+            or visit
+            or (issue["kind"], issue["file"], issue.get("line")) in named
+        ):
+            continue
+        key = (issue["kind"], issue["file"], issue.get("id") or "")
+        if issue["kind"] == "visit_duplicate_id" and key in seen:
+            seen[key]["lines"].append(issue.get("line"))
+            continue
+        if own:
+            why = f"The error is on {row['deduction_id']}'s own row in the deductions file."
+        elif deal & set(incomplete):
+            agreement = sorted(deal & set(incomplete))[0]
+            why = (
+                f"{row['deduction_id']} names deal {agreement}, but the deal is missing a term the rules need, "
+                "so no finding can be worked out. This line is held whether the data-quality gate is on or off."
+            )
+        elif deal:
+            agreement = sorted(deal)[0]
+            why = f"{row['deduction_id']} is checked against deal {agreement}, and that deal's document has this error."
+        elif visit:
+            store = issue["store_id"]
+            why = (
+                f"Store {store} is one of deal {owner[store]}'s shops, and this visit is from {month}, "
+                f"the month of {row['deduction_id']}. So the visit is part of the proof, and the proof cannot be trusted."
+            )
+        else:
+            why = f"{row['deduction_id']} rests on this record."
+        where = (
+            f"line {issue['line']} of {issue['file']}"
+            if issue.get("line")
+            else issue["file"]
+        )
+        fields = (
+            _csv_row(data_dir / issue["file"], issue["line"])
+            if issue["file"].endswith(".csv") and issue.get("line")
+            else []
+        )
+        column = (issue.get("detail") or "").split(" ", 1)[0]
+        if issue["kind"] == "visit_duplicate_id":
+            column = "visit_id"
+        item: dict[str, Any] = {
+            "kind": issue["kind"],
+            "file": issue["file"],
+            "line": issue.get("line"),
+            "record": issue.get("id") or "",
+            "detail": issue.get("detail") or "",
+            "meaning": issue.get("impact") or "",
+            "fields": fields,
+            "bad_field": column if any(name == column for name, _ in fields) else "",
+            "why": why,
+            "fix": f"Correct {where} in the data folder (or in the export it came from), then run again.",
+            "lines": [issue.get("line")],
+        }
+        seen[key] = item
+        out.append(item)
+    for item in out:
+        lines = [n for n in item.pop("lines") if n]
+        item["fix_form"] = _fix_form(item, lines)
+        if item["kind"] == "visit_duplicate_id" and len(lines) > 1:
+            listed = ", ".join(str(n) for n in lines[:-1]) + f" and {lines[-1]}"
+            item["detail"] = (
+                f"visit {item['record']} is on lines {listed} of {item['file']}"
+            )
+            item["fix"] = (
+                f"Keep one copy of visit {item['record']} and delete the other (lines {listed} of {item['file']}), "
+                "then run again."
+            )
+    return out[:6]
+
+
 # ---------- scoring and misses ----------
 
 
@@ -958,7 +1177,7 @@ LAST_RUN = ROOT / "runs" / "desk_last_run.json"
 _RUN_INPUTS = ("blocks", "shelfguard", "contract", "usecase")
 _GENERATOR = ("data/generate.py", "data/generator.yaml", "data/quality_plants.py")
 # Written by the run itself, or the answer key: never part of what the run reads.
-_NOT_INPUT = {"graph.json", "_key", "__pycache__"}
+_NOT_INPUT = {"graph.json", "_key", "__pycache__", ".fixes"}
 
 
 def _input_files(folder: Path) -> list[Path]:
@@ -2017,6 +2236,11 @@ class Handler(BaseHTTPRequestHandler):
                 200, Memory(ROOT / "research" / "promo_memory.sqlite").trace(trace_id)
             )
             return
+        if parsed.path == "/api/data/fixes":
+            from shelfguard.datafix import history
+
+            self._json(200, {"fixes": history(self.data_dir)})
+            return
         if parsed.path == "/api/quality":
             from shelfguard.quality import review_data
 
@@ -2171,6 +2395,24 @@ class Handler(BaseHTTPRequestHandler):
                 row.update(trace(row, _facts(self.data_dir), _limit(loaded["meta"])))
             except (OSError, csv.Error, KeyError, ValueError) as exc:
                 row["trace_error"] = str(exc)
+            row["data_issues"] = []
+            incomplete = incomplete_deals(row)
+            row["held_always"] = row["route"] == "review_data" and bool(incomplete)
+            if row["held_always"]:
+                deal, quote = next(iter(incomplete.items()))
+                row["story"] = (
+                    f"{deduction_id} took ₹{inr(row['amount'])} for deal {deal}, but {quote}. "
+                    "No finding rule can be worked out without it, so nothing is filed or approved."
+                )
+                row["route_text"] = (
+                    f"Held for REVIEW DATA, whether the data-quality gate is on or off: deal {deal} "
+                    "is missing a term the rules need. Fix the deal's document, then run again."
+                )
+            if row["data_quality"] or row["route"] == "review_data":
+                try:
+                    row["data_issues"] = data_issues(row, self.data_dir)
+                except (OSError, csv.Error, KeyError, ValueError) as exc:
+                    row["data_issues_error"] = str(exc)
             row["miss"] = next(
                 (
                     item
@@ -2281,6 +2523,49 @@ class Handler(BaseHTTPRequestHandler):
             payload = self._body()
         except (json.JSONDecodeError, ValueError):
             self._json(400, {"error": "body must be json"})
+            return
+        if parsed.path == "/api/data/fix":
+            from shelfguard import datafix
+
+            try:
+                if JOB.lock.locked():
+                    raise datafix.FixError("a run is going; fix the data after it")
+                action = str(payload.get("action", ""))
+                file = str(payload.get("file", ""))
+                by = str(payload.get("by", ""))[:120]
+                if action == "set":
+                    result = datafix.set_cell(
+                        self.data_dir,
+                        file,
+                        int(payload.get("line") or 0),
+                        str(payload.get("record", "")),
+                        str(payload.get("column", "")),
+                        str(payload.get("old", "")),
+                        str(payload.get("value", "")),
+                        by,
+                    )
+                elif action == "delete_copy":
+                    result = datafix.delete_copy(
+                        self.data_dir,
+                        file,
+                        int(payload.get("line") or 0),
+                        str(payload.get("record", "")),
+                        by,
+                    )
+                elif action == "terms":
+                    values = payload.get("values") or {}
+                    if not isinstance(values, dict):
+                        raise datafix.FixError("values must be an object")
+                    result = datafix.correct_terms(self.data_dir, file, values, by)
+                else:
+                    raise datafix.FixError("unknown fix")
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            except (OSError, csv.Error) as exc:
+                self._json(409, {"error": str(exc)})
+                return
+            self._json(200, result)
             return
         if parsed.path == "/api/ingest":
             # Standardize raw exports without running: the report shows what each file

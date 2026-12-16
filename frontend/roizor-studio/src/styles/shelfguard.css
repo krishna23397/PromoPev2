@@ -112,6 +112,20 @@
 .sg-flag[data-tone="danger"] { background: var(--chip-count-danger-bg); }
 .sg-flag[data-tone="danger"] > svg { color: var(--chip-count-danger-fg); }
 .sg-flag[data-tone="ai"] { background: var(--chip-ai-bg); }
+.sg-issue { margin-bottom: 8px; }
+.sg-issue__body { display: grid; gap: 6px; min-width: 0; }
+.sg-issue__row { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
+.sg-issue__row > div { display: grid; gap: 1px; padding: 4px 8px; border-radius: 6px; background: var(--page-bg, transparent); border: 1px solid var(--chip-count-danger-bg); }
+.sg-issue__row > div[data-bad] { border-color: var(--chip-count-danger-fg); }
+.sg-issue__row > div[data-bad] dd { color: var(--chip-count-danger-fg); font-weight: 600; }
+.sg-issue__row dt { font-size: 11px; opacity: 0.7; }
+.sg-issue__row dd { margin: 0; font-size: 12px; }
+.sg-flag[data-tone="ok"] { background: var(--chip-ok-bg); }
+.sg-fix { display: grid; gap: 6px; margin-top: 4px; padding-top: 8px; border-top: 1px dashed var(--chip-count-danger-fg); }
+.sg-fix__row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.sg-more { margin-top: 12px; }
+.sg-more > summary { cursor: pointer; font-size: 13px; font-weight: 600; padding: 8px 0; }
+.sg-more[open] > summary { margin-bottom: 8px; }
 .sg-flag[data-tone="ai"] > svg { color: var(--chip-ai-fg); }
 .sg-h3 { margin: 4px 0 0; font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--page-muted); }
 .sg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
