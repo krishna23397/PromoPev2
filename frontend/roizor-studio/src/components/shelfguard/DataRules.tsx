@@ -148,7 +148,7 @@ export function QualityView({ onRun, busy }: { onRun: (gate: boolean) => void; b
 /* ---------- Rules ---------- */
 
 const CHOICES: Record<string, string[]> = {
-  "matching.method": ["normalized", "literal", "fuzzy", "llm", "cascade"],
+  "matching.method": ["normalized", "literal", "fuzzy", "fuzzy_basic", "agentic", "llm", "cascade"],
 };
 /**
  * The settings a business user changes, in four groups, each with its plain name and what it does. Everything else in
@@ -171,9 +171,16 @@ const SETTINGS: { title: string; icon: IconData; items: Setting[] }[] = [
     title: "Matching and data quality",
     icon: DatabaseZapIcon,
     items: [
-      { path: "matching.method", label: "How a deduction finds its agreement", hint: "normalized is the tested best; llm and cascade need a model in .env." },
+      { path: "matching.method", label: "How a deduction finds its agreement", hint: "normalized is the tested best; agentic answers free where it can and asks the model only when unsure; llm and cascade need a model in .env." },
+      { path: "matching.llm_threshold", label: "Agentic: send to the model under this confidence", hint: "0 to 1. 0.3 sends the lowest third: lines no free method (rules, fuzzy) can be trusted with." },
+      { path: "matching.llm_approved", label: "Agentic: model spend approved", hint: "Off: the unsure lines keep their free answer and are listed with the cost. On: they go to the model." },
+      { path: "matching.llm_max_cost_usd", label: "Agentic: most one run may spend ($)", hint: "Over this estimate nothing is sent and the free answers stand. 0 = no cap." },
       { path: "matching.guard_references", label: "Ignore notes that try to steer the match", hint: "Strips sentences in a retailer's note that try to point at another deal." },
       { path: "data_quality.gate", label: "Hold lines resting on bad data", hint: "On: a line resting on a data error goes to Review data instead of being filed." },
+      { path: "ingest.enabled", label: "Standardize raw exports", hint: "On when the data is in silos: raw ERP, finance, field app and DMS exports are mapped to the standard before a run (Configure)." },
+      { path: "ingest.min_similarity", label: "How close a column name must be", hint: "0 to 1. A column whose name is this close to a field, and whose values fit it, is mapped to it." },
+      { path: "ingest.use_model", label: "Let the model map columns", hint: "Only for the fields the free methods cannot find, one call per file." },
+      { path: "ingest.model_approved", label: "Model spend for mapping approved", hint: "Off: the model is not called even when allowed above." },
     ],
   },
   {

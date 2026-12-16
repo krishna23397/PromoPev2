@@ -721,3 +721,30 @@ def test_extra_words_send_a_keyword_question_to_the_model(
         model=model,
     )
     assert reply["route"] == "model"
+
+
+def test_an_answer_shows_its_context_window_and_steps(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    first = ask(promo, tmp_path, "Shops having more out of stock", session="ctx")
+    assert first["context"]["turns"] == 0
+    assert first["steps"][0] == "Checked the question: allowed."
+    assert any(step.startswith("Ran out_of_stock(") for step in first["steps"])
+
+    follow = ask(promo, tmp_path, "and for the second retailer?", session="ctx")
+    window = follow["context"]
+    assert window["turns"] == 1
+    assert window["window_turns"] >= 1
+    assert window["tokens"] > 0
+    assert any(step.startswith("Context: the last 1") for step in follow["steps"])
+
+
+def test_match_routing_tool_explains_one_line(
+    promo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    data, _ = promo
+    first = load_deductions(data / "deductions.csv")[0].deduction_id
+    got = ask(promo, tmp_path, f"how was {first} matched, routing", "inspect")
+    assert got["tool"] == "match_routing"
+    assert first in got["text"]
+    assert "Confidence" in got["text"]

@@ -30,7 +30,7 @@
 | Layer | What it does |
 | --- | --- |
 | Input guard | Refuses questions over `chat.max_question_chars`, questions about the key, secrets or credentials, prompt-injection phrasing, file paths outside the data, and destructive verbs (drop, delete, truncate) |
-| Tool registry | 27 tools, each marked `ask`, `inspect` or both. The model cannot call a tool outside its mode |
+| Tool registry | 30 tools, each marked `ask`, `inspect` or both. The model cannot call a tool outside its mode |
 | One writer | `set_rule` is the only tool that writes. It is in `inspect` mode only (the API, not the app's chat), it validates the key and the value, and it writes only `usecase/rules.yaml` |
 | Argument checks | IDs must match their format (`A000` or `A0000`, `S000`, `R00`, `D000`, `FE00`, `YYYY-MM`). Text arguments are capped in length (a SQL query at 2,000 characters). Text arguments that look like an attack are dropped |
 | File allow-list | Tools read only the data files listed in `ALLOWED_FILES` |

@@ -163,7 +163,10 @@ def match_one(
     method:
       normalized — binding rule, separators in codes ignored (the chosen method)
       literal — the same rule, but only hyphenated / glued tokens count
-      fuzzy — token overlap with the agreement text, not the binding rule
+      fuzzy — reads garbled codes (OCR slips, spacing, agreement numbers, serials;
+              shelfguard/fuzzy.py), then falls back to the stores and month
+      fuzzy_basic — the first fuzzy: token overlap with the agreement text, not the
+              binding rule (kept for comparison)
     """
 
     text = deduction.reference_text or ""
@@ -171,6 +174,10 @@ def match_one(
         text, _removed = strip_injection(text, ruleset)
 
     if method == "fuzzy":
+        from shelfguard.fuzzy import fuzzy_match  # fuzzy imports this module
+
+        return fuzzy_match(deduction, text, agreements).agreement_ids
+    if method == "fuzzy_basic":
         return _fuzzy(deduction, text, agreements)
 
     flex = method != "literal"

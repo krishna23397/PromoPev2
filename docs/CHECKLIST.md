@@ -42,7 +42,7 @@ Status: **Done** = built, tested and running on the current data. **Partly** = b
 | Production grade at scale | Done | Sales (753k rows) are read by DuckDB, not Python; visits are indexed; every model step has a fallback; a budget caps spend; typed with pydantic; strict mypy |
 | Effective guard rails | Done | `docs/SECURITY.md` |
 | Caching | Done | Model answer cache (`contract/model_cache.py`), chat answer cache (24 h), tool-result cache, RAG index and DuckDB connection per data version, and the desk refuses to rerun a run that already finished |
-| Tool registry with boundaries | Done | `shelfguard/assistant/tools.py`: 27 tools (`tools-v11`), each marked ask, inspect or both, with typed arguments. One tool writes (`set_rule`), and only in inspect mode |
+| Tool registry with boundaries | Done | `shelfguard/assistant/tools.py`: 30 tools (`tools-v12`), each marked ask, inspect or both, with typed arguments. One tool writes (`set_rule`), and only in inspect mode |
 | Context window and memory for the chat | Done | `engine.py` and `memory.py`: a summary of older turns, the last 6 turns, remembered ids, and the slots read from the question |
 | Plain functions, no framework | Done | No agent or LLM framework anywhere. The contract tests check imports in `blocks/` |
 
@@ -59,7 +59,7 @@ Status: **Done** = built, tested and running on the current data. **Partly** = b
 | Security | Done | `docs/SECURITY.md` |
 | Observability | Done | Trace id and spans on every chat answer; a run record for every pipeline run; AI metrics panel |
 | Efficiency | Done | 600 lines decided in about 0.5 s; chat's first answer 2.8 s (was 22 s); quality page 0.66 s (was 6 s); visits page 3.6 s (was 10.5 s) |
-| Documentation and versions | Done | `README.md`, `docs/`, `research/decision_note.md`; versions `tools-v11`, `planner-v5`, `match-v3`, `extract-v1`, plus a rules hash and a data hash on every answer |
+| Documentation and versions | Done | `README.md`, `docs/`, `research/decision_note.md`; versions `tools-v12`, `planner-v5`, `match-v3`, `extract-v1`, plus a rules hash and a data hash on every answer |
 
 ## 4. Open points
 

@@ -19,7 +19,7 @@ import { Icon } from "@/components/studio/Icon";
 import { ChartColumnIcon, ClockIcon, CpuIcon, FlaskIcon, GaugeIcon, MicroscopeIcon, PlayIcon, ScanSearchIcon, ShieldCheckIcon, WalletIcon, WorkflowIcon } from "@/lib/icons";
 import { openPipelineInStudio } from "@/lib/pipeline";
 import { navigate } from "@/lib/router";
-import { STEPS, higher, lower, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type BudgetPeriod, type Connectors, type Job, type Metrics, type ModelLabels, type Overview, type RunConfig, type ScopeChoices, type Score } from "@/lib/shelfguard";
+import { STEPS, higher, lower, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type BudgetPeriod, type Connectors, type Job, type MatchPlan, type Metrics, type ModelLabels, type Overview, type RunConfig, type ScopeChoices, type Score } from "@/lib/shelfguard";
 import { isEverything, retailerText, scopeBody, spanText, useScope } from "@/lib/scope";
 import { AlreadyDone, BarChart, DataTable, ErrorBox, Kpi, Section, StatusIcon } from "./parts";
 import { MetricsSkeleton, ResearchSkeleton, RunSkeleton } from "./Skeleton";
@@ -80,6 +80,7 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
                 { value: "generate", label: "Fresh data from a seed" },
                 { value: "folder", label: "A folder in the shared schema" },
                 { value: "connector", label: "A connector" },
+                { value: "raw", label: "Raw exports (standardize first)" },
               ]}
             />
           </div>
@@ -94,7 +95,13 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
               options={(conn.data?.connectors ?? []).map((c) => ({ value: c.id, label: c.name, description: `${conn.data?.kinds[c.kind]?.label ?? c.kind}: read first, checked, then run` }))}
             />
           ) : (
-            <TextField label="Folder" value={form.folder} onChange={(e) => set("folder", e.target.value)} placeholder="data/out or the other team's folder" hint="A folder with no _key/ is run but not scored." />
+            <TextField
+              label={form.source === "raw" ? "Raw exports folder" : "Folder"}
+              value={form.folder}
+              onChange={(e) => set("folder", e.target.value)}
+              placeholder={form.source === "raw" ? "data/silos" : "data/out or the other team's folder"}
+              hint={form.source === "raw" ? "ERP, finance, field app and DMS exports: standardized first (Configure shows the mapping). Needs ingest.enabled on Rules." : "A folder with no _key/ is run but not scored."}
+            />
           )}
           <Select
             label="Matching"
@@ -103,7 +110,9 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
             options={[
               { value: "normalized", label: "Normalized codes (best)", description: "Codes with spaces allowed, else shops and month" },
               { value: "literal", label: "Exact text only", description: "Misses a code split by a space" },
-              { value: "fuzzy", label: "Fuzzy", description: "Files valid lines: for comparison only" },
+              { value: "agentic", label: "Agentic (free first, model when unsure)", description: "Rules and fuzzy answer what they can; the model only for the unsure lines, with approval" },
+              { value: "fuzzy", label: "Fuzzy", description: "Reads scanned and garbled codes, agreement numbers and serials" },
+              { value: "fuzzy_basic", label: "Fuzzy (basic)", description: "Word overlap: for comparison only" },
               { value: "cascade", label: "Cascade (rule, then model)", description: provider ? "The model sees only the uncertain lines" : "Needs a model in .env", disabled: !provider },
               { value: "llm", label: "Model on every line", description: provider ? "Batched 10 a call" : "Needs a model in .env", disabled: !provider },
             ]}
@@ -132,6 +141,15 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
             <Switch label="Data-quality gate" description="Hold lines that rest on an error for Review data" checked={form.data_quality_gate} onChange={(e) => set("data_quality_gate", e.target.checked)} />
             <Switch label="Use the model from .env" description={provider ? modelsLine(cfg.data.models, provider) : "No MODEL_PROVIDER set: runs offline"} checked={form.use_model && !!provider} disabled={!provider} onChange={(e) => set("use_model", e.target.checked)} />
           </div>
+          {form.match_method === "agentic" && (
+            <div className="sg-form__full">
+              <MatchPlanPanel
+                approved={!!form.llm_approved && form.use_model && !!provider}
+                canApprove={form.use_model && !!provider}
+                onApprove={(v) => set("llm_approved", v)}
+              />
+            </div>
+          )}
           {filtered && (
             <div className="sg-form__full">
               <Switch
@@ -190,6 +208,149 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
         {job && job.log.length > 0 && <pre className="sg-log mono" aria-label="Run log">{job.log.join("\n")}</pre>}
       </Section>
     </>
+  );
+}
+
+type MethodExample = { deduction_id: string; reference_text: string; got: string[]; right: string[]; why: string; confidence?: number; sent_to_model?: boolean };
+type MethodEntry = { rule: string; right: number; wrong: number; lines: number; causes: { cause: string; lines: number; examples: MethodExample[] }[]; wrong_but_sent_to_model?: number; wrong_and_kept?: number };
+type MethodReport = {
+  truth: string;
+  rules: Record<string, string>;
+  datasets: { data: string; folder: string; methods: Record<string, MethodEntry>; model_would_be_asked: { lines: number; calls: number; input_tokens: number; output_tokens: number; why: Record<string, number> } }[];
+  model_misses: { run: string; deduction_id: string; reference_text: string; got: string[] | null; right: string[] | null; failure_mode: string; why: string }[];
+};
+
+/** Why literal, normalized, fuzzy and the model fail: real lines, grouped by what defeated each method */
+function MethodExamples() {
+  const r = useApi<MethodReport>("/api/method_examples");
+  const [data, setData] = useState("clumsy");
+  const [method, setMethod] = useState("normalized");
+  if (r.error) return <ErrorBox error={r.error} />;
+  if (!r.data?.datasets) return <Section title="Why each method fails, line by line" icon={ScanSearchIcon}><p className="small muted">No report yet. Run: make method-examples</p></Section>;
+  const sets = r.data.datasets;
+  const set = sets.find((d) => d.data === data) ?? sets[0];
+  const entry = set.methods[method];
+  const methods = Object.keys(set.methods);
+  const ask = set.model_would_be_asked;
+  return (
+    <Section
+      title="Why each method fails, line by line"
+      icon={ScanSearchIcon}
+      aside={
+        <SegmentedControl<string>
+          aria-label="Data"
+          value={set.data}
+          onChange={setData}
+          options={sets.map((d) => ({ value: d.data, label: d.data === "clumsy" ? "Clumsy data" : "Clean data" }))}
+        />
+      }
+    >
+      <p className="small muted" style={{ margin: 0 }}>{r.data.truth}</p>
+      <DataTable
+        flat
+        label="Right and wrong by method"
+        rows={methods.map((m) => ({ method: m, right: set.methods[m].right, wrong: set.methods[m].wrong, rule: set.methods[m].rule }))}
+        rowKey={(row) => row.method}
+        selected={method}
+        onRow={(row) => setMethod(row.method)}
+        columns={[
+          { key: "method", label: "Method", width: "110px" },
+          { key: "right", label: "Right", num: true },
+          { key: "wrong", label: "Wrong", num: true },
+          { key: "rule", label: "What it does", render: (row) => <span className="small">{row.rule}</span> },
+        ]}
+      />
+      {method === "agentic" && entry?.wrong ? (
+        <p className="small">{`Of agentic's ${entry.wrong} wrong free answers, ${entry.wrong_but_sent_to_model} are lines it sends to the model with approval; ${entry.wrong_and_kept} are kept without asking. It would ask about ${ask.lines} lines in ${ask.calls} calls (~${num(ask.input_tokens)} tokens in).`}</p>
+      ) : null}
+      {entry && entry.causes.length === 0 && <p className="small muted">{`${method} gets every line right on the ${set.data} data.`}</p>}
+      {entry?.causes.map((group) => (
+        <div key={group.cause} style={{ display: "grid", gap: 6 }}>
+          <b className="small">{`${group.cause} · ${group.lines} lines`}</b>
+          <DataTable
+            flat
+            label={group.cause}
+            rows={group.examples}
+            rowKey={(row) => row.deduction_id}
+            columns={[
+              { key: "deduction_id", label: "Line", width: "80px" },
+              { key: "reference_text", label: "Reference", render: (row) => <span className="mono small">{row.reference_text}</span> },
+              { key: "got", label: "Answered", render: (row) => row.got.join(", ") || "none" },
+              { key: "right", label: "Right", render: (row) => row.right.join(", ") || "none" },
+              { key: "why", label: "Why", render: (row) => <span className="small">{row.why}</span> },
+            ]}
+          />
+        </div>
+      ))}
+      {r.data.model_misses.length > 0 && (
+        <div style={{ display: "grid", gap: 6 }}>
+          <b className="small">Where the model failed (recorded runs, not re-run)</b>
+          <DataTable
+            flat
+            label="Model misses"
+            rows={r.data.model_misses}
+            rowKey={(row) => `${row.run}-${row.deduction_id}`}
+            columns={[
+              { key: "deduction_id", label: "Line", width: "80px" },
+              { key: "reference_text", label: "Reference", render: (row) => <span className="mono small">{row.reference_text}</span> },
+              { key: "got", label: "Answered", render: (row) => (row.got ?? []).join(", ") || "none" },
+              { key: "right", label: "Right", render: (row) => (row.right ?? []).join(", ") || "none" },
+              { key: "why", label: "Why", render: (row) => <span className="small">{row.why || row.failure_mode}</span> },
+            ]}
+          />
+        </div>
+      )}
+    </Section>
+  );
+}
+
+/** Agentic matching, before the run: who answers each line for free, which lines need the
+ * model, and what asking it would cost. The model is called only when this is approved. */
+function MatchPlanPanel({ approved, canApprove, onApprove }: { approved: boolean; canApprove: boolean; onApprove: (v: boolean) => void }) {
+  const plan = useApi<MatchPlan>("/api/match/plan");
+  if (plan.error) return <ErrorBox error={plan.error} />;
+  if (!plan.data) return <p className="small muted">Reading every line three ways…</p>;
+  const p = plan.data;
+  const by = p.summary.answered_by;
+  const est = p.estimate;
+  const cost = est.cost_usd == null ? "unpriced (no model in .env)" : `≈ $${est.cost_usd.toFixed(4)}`;
+  const unsure = p.lines.filter((l) => l.needs_model);
+  return (
+    <div style={{ display: "grid", gap: 12 }}>
+      <div className="report__stats">
+        <Kpi label="Answered by the rules" value={num(by.rules ?? 0)} note="Code read as written, or no code and the stores and month decide" />
+        <Kpi label="Answered by fuzzy" value={num(by.fuzzy ?? 0)} note="Garbled code read surely, and its deal covers the stores and month" />
+        <Kpi label="Need the model" value={num(p.summary.needs_model)} note={`Confidence under ${p.threshold}: no free method can be trusted`} />
+        <Kpi label="Model cost" value={est.lines ? cost : "$0"} note={est.lines ? `${est.calls} calls, ~${num(est.input_tokens)} tokens in, ~${num(est.output_tokens)} out` : "Nothing to ask"} />
+      </div>
+      <Switch
+        label={`Approve the model for the ${p.summary.needs_model} unsure lines`}
+        description={
+          canApprove
+            ? `Only these lines are sent, batched per retailer. Over $${p.max_cost_usd.toFixed(2)} (matching.llm_max_cost_usd) nothing is sent.`
+            : "Tick 'Use the model from .env' first. Without approval the free answers stand and the lines are listed as pending."
+        }
+        checked={approved}
+        disabled={!canApprove || !p.summary.needs_model}
+        onChange={(e) => onApprove(e.target.checked)}
+      />
+      {unsure.length > 0 && (
+        <DataTable
+          flat
+          label="Lines that need the model"
+          limit={12}
+          rows={unsure}
+          rowKey={(r) => r.deduction_id}
+          columns={[
+            { key: "deduction_id", label: "Line", width: "80px" },
+            { key: "reference_text", label: "Reference" },
+            { key: "answer", label: "Free answer", render: (r) => r.answer || "none" },
+            { key: "confidence", label: "Sure", num: true, render: (r) => r.confidence.toFixed(2) },
+            { key: "reason", label: "Why the model" },
+          ]}
+        />
+      )}
+    </div>
   );
 }
 
@@ -272,6 +433,8 @@ export function ResearchView({ overview }: { overview: Overview | null }) {
           </p>
         </Section>
       </div>
+
+      <MethodExamples />
 
       {score && (
         <Section title="Checked against the answer key" icon={ShieldCheckIcon} aside={<Badge tone={score.passed ? "success" : "danger"} dot>{score.passed ? "Pass" : "Fail"}</Badge>}>

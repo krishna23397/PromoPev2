@@ -238,6 +238,7 @@ def run(data_dir: Path, *, with_model: bool, out_dir: Path | None = None) -> dic
         ("normalized (chosen)", "normalized", True),
         ("normalized, guard off", "normalized", False),
         ("fuzzy", "fuzzy", True),
+        ("fuzzy (basic)", "fuzzy_basic", True),
     ):
         matches, perf = _measure(
             lambda method=method, guard=guard: match_all(

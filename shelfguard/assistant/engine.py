@@ -240,8 +240,22 @@ def answer(
         "model": model.label if model else "none",
     }
 
+    # What the answer was given to work with: the context window, shown on every answer.
+    context: dict[str, Any] = {
+        "window_turns": int(chat["history_turns"]),
+        "turns": 0,
+        "summary": "",
+        "remembered": {},
+        "from_question": {},
+        "tokens": 0,
+        "max_tool_calls": int(chat["max_tool_calls"]),
+        "rows_to_model": int(chat["rows_to_model"]),
+    }
+
     def finish(result: dict[str, Any]) -> dict[str, Any]:
         result["text"] = guard.redact(result.get("text", ""), log)
+        result["context"] = context
+        result["steps"] = reasoning_steps(result, context, log.events)
         result["guard"] = log.events
         result["trace"] = trace.spans
         result["trace_id"] = trace.id
@@ -324,6 +338,19 @@ def answer(
 
     remembered = memory.entities(session)
     found = slots(text, data.retailers, remembered, data.id_widths())
+    earlier, recent_turns = memory.history(session, int(chat["history_turns"]))
+    context_text = context_block(earlier, recent_turns, remembered, found)
+    context.update(
+        {
+            "turns": len(recent_turns),
+            "summary": earlier,
+            "remembered": {
+                k: v for k, v in remembered.items() if not k.startswith("last_tool")
+            },
+            "from_question": dict(found),
+            "tokens": len(context_text) // 4 if context_text else 0,
+        }
+    )
     is_write = mode == "inspect" and text.lower().startswith("set ")
     key = hashlib.sha256(
         "|".join(
@@ -482,28 +509,12 @@ def answer(
 
     def think(with_model: Model) -> None:
         nonlocal results, usage, planner, route, text_out, grounded_ok
-        summary, recent = memory.history(session, int(chat["history_turns"]))
-        context_lines = []
-        if summary:
-            context_lines.append(f"Earlier in this conversation: {summary}")
-        for turn in recent:
-            context_lines.append(f"Q: {turn['question']}\nA: {turn['answer'][:300]}")
-        if remembered:
-            context_lines.append(
-                "Last mentioned: "
-                + ", ".join(f"{k}={v}" for k, v in remembered.items())
-            )
-        if found:
-            context_lines.append(
-                "Read from the question: "
-                + ", ".join(f"{k}={v}" for k, v in found.items())
-            )
         step = time.perf_counter()
         turn = model_loop(
             with_model,
             mode,
             text,
-            "\n".join(context_lines),
+            context_text,
             run_tool,
             max_tool_calls=int(chat["max_tool_calls"]),
             rows_to_model=int(chat["rows_to_model"]),
@@ -641,6 +652,114 @@ def answer(
     if chat["cache_answers"] and not is_write and grounded_ok and not over_budget:
         memory.cache_put(key, {key_: value for key_, value in result.items()})
     return finish(result)
+
+
+def context_block(
+    summary: str,
+    recent: list[dict[str, str]],
+    remembered: dict[str, str],
+    found: dict[str, str],
+) -> str:
+    """The conversation the model is given: a summary of older turns, the recent turns,
+    what was mentioned last, and what the question names. The same text is counted for
+    the context window shown on the answer."""
+
+    lines = []
+    if summary:
+        lines.append(f"Earlier in this conversation: {summary}")
+    for turn in recent:
+        lines.append(f"Q: {turn['question']}\nA: {turn['answer'][:300]}")
+    if remembered:
+        lines.append(
+            "Last mentioned: " + ", ".join(f"{k}={v}" for k, v in remembered.items())
+        )
+    if found:
+        lines.append(
+            "Read from the question: " + ", ".join(f"{k}={v}" for k, v in found.items())
+        )
+    return "\n".join(lines)
+
+
+_ROUTE_STEP = {
+    "faq": "A ready-made question: answered from the data, no model, not counted.",
+    "rules_first": "The rule planner was sure which tool answers this, so the model was not asked ($0).",
+    "rules": "Planned with the rules: the words of the question name the tool.",
+    "model": "Asked the model to pick the tools, with the context window above.",
+    "budget": "The AI budget is spent: the rules answered, no model.",
+    "cache": "Asked before with the same data and rules: the saved answer, no model.",
+    "guard": "The question was refused before any data was read.",
+    "limit": "This chat used its questions: start a new chat.",
+}
+
+
+def reasoning_steps(
+    result: dict[str, Any], context: dict[str, Any], events: list[Any]
+) -> list[str]:
+    """How the answer was reached, step by step, from what actually ran.
+
+    This is the visible chain of reasoning: what was checked, read, remembered and
+    planned, which tool ran with which arguments and what it returned, and whether
+    the numbers were checked. It is built from the run, never from the model's own
+    hidden reasoning, so it cannot claim a step that did not happen.
+    """
+
+    steps = [
+        "Checked the question: "
+        + ("refused" if result.get("refused") else "allowed")
+        + "."
+    ]
+    if result.get("refused"):
+        return steps
+    if context.get("from_question"):
+        steps.append(
+            "Read from the question: "
+            + ", ".join(f"{k}={v}" for k, v in context["from_question"].items())
+            + "."
+        )
+    if context.get("remembered"):
+        steps.append(
+            "Remembered from this chat: "
+            + ", ".join(f"{k}={v}" for k, v in context["remembered"].items())
+            + "."
+        )
+    if context.get("turns") or context.get("summary"):
+        steps.append(
+            f"Context: the last {context['turns']} of up to {context['window_turns']} turns"
+            + (", and a summary of older ones" if context.get("summary") else "")
+            + f" (~{context['tokens']} tokens)."
+        )
+    route = str(result.get("route") or "")
+    if route in _ROUTE_STEP:
+        steps.append(_ROUTE_STEP[route])
+    for call in result.get("tools") or []:
+        args = ", ".join(f"{k}={v}" for k, v in (call.get("args") or {}).items())
+        steps.append(
+            f"Ran {call['tool']}({args}): {call.get('rows', 0)} rows"
+            + (" (cached)" if call.get("cached") else "")
+            + "."
+        )
+    for event in events:
+        text = event.get("event") if isinstance(event, dict) else str(event)
+        if (
+            text
+            and "fell back" in text
+            or (text and "asked the model after all" in text)
+        ):
+            steps.append(f"{text[0].upper()}{text[1:]}.")
+    metrics = result.get("metrics") or {}
+    if route == "model":
+        steps.append(
+            "Checked every number in the answer against the tool output: "
+            + (
+                "all found."
+                if metrics.get("grounded", True)
+                else "some were not, so the tool text is shown instead."
+            )
+        )
+    unsure = result.get("unsure")
+    if unsure:
+        steps.append(f"Not sure ({unsure.get('reason')}): said so instead of guessing.")
+    return steps
 
 
 def _metrics(

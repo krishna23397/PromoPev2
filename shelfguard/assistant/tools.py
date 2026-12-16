@@ -25,7 +25,7 @@ from shelfguard.csvdata import money
 from shelfguard.quality import KINDS, scan, summarise
 from shelfguard.rules_config import get_rule, load_rules, set_rule, version
 
-REGISTRY_VERSION = "tools-v11"
+REGISTRY_VERSION = "tools-v12"
 
 
 @dataclass
@@ -867,6 +867,184 @@ def model_cost(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
     return _result("Model cost", text, rows)
 
 
+def match_routing(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
+    """Agentic matching: who answers each line for free, how sure, and what needs the model."""
+
+    from shelfguard.match_router import route_all, summary
+
+    rules = load_rules(ctx.root)
+    threshold = float(rules["matching"]["llm_threshold"])
+    routes = route_all(ctx.data.deductions, ctx.data.agreements, threshold=threshold)
+    wanted = str(args.get("deduction_id") or "").upper()
+    if wanted:
+        picked = [route for route in routes if route.deduction_id == wanted]
+        if not picked:
+            return _result("Match routing", f"No deduction {wanted} in this data.")
+        route = picked[0]
+        who = {
+            "rules": "the rules",
+            "fuzzy": "fuzzy reading, for free",
+            "model": "the model, once approved",
+        }[route.answered_by]
+        text = (
+            f"{route.deduction_id} '{route.reference_text}': literal read "
+            f"{route.literal or ['nothing']}, normalized {route.normalized or ['nothing']}, "
+            f"fuzzy {route.fuzzy or ['nothing']}. Confidence {route.confidence}: {route.reason}. "
+            f"Answered by {who}: {', '.join(route.answer) or 'no agreement'}."
+        )
+        if route.evidence:
+            text += f" Fuzzy evidence: {route.evidence}."
+        return _result("How this line is matched", text, [route.as_row()])
+    counts = summary(routes)
+    by = dict(counts["answered_by"])  # type: ignore[call-overload]
+    why = dict(counts["why"])  # type: ignore[call-overload]
+    rows = [
+        {
+            "deduction_id": route.deduction_id,
+            "reference_text": route.reference_text,
+            "free_answer": "|".join(route.answer),
+            "confidence": route.confidence,
+            "why": route.reason,
+        }
+        for route in sorted(routes, key=lambda r: (r.confidence, r.deduction_id))
+        if route.needs_model
+    ]
+    text = (
+        f"Of {len(routes)} deductions, the rules answer {by.get('rules', 0)}, fuzzy answers "
+        f"{by.get('fuzzy', 0)} for free, and {by.get('model', 0)} are under the "
+        f"{threshold} confidence line, so only those would go to the model, and only "
+        "with approval (matching.llm_approved)."
+    )
+    if why:
+        text += " Why: " + "; ".join(f"{n} {reason}" for reason, n in why.items()) + "."
+    return _result("Agentic match routing", text, rows)
+
+
+def standardization_report(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
+    """How the raw silo exports became the standard folder (shelfguard/ingest.py)."""
+
+    candidates = [ctx.data.data_dir / "standardize_report.json"] + sorted(
+        (ctx.root / "data" / "imports").glob("standardized-*/standardize_report.json"),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    path = next((item for item in candidates if item.exists()), None)
+    if path is None:
+        return _result(
+            "Standardization",
+            "No raw exports have been standardized yet. The data in use is already in the "
+            "standard. To bring in silo exports: turn on ingest.enabled, then Configure > "
+            "Standardize raw exports (or make ingest).",
+        )
+    report = json.loads(path.read_text(encoding="utf-8"))
+    rows = []
+    for item in report.get("files", []):
+        methods: dict[str, int] = {}
+        for mapping in item["mapping"]:
+            methods[mapping["method"]] = methods.get(mapping["method"], 0) + 1
+        rows.append(
+            {
+                "file": item["file"],
+                "table": item["table"],
+                "grain": item["grain"],
+                "rows_in": item["rows_in"],
+                "rows_out": item["rows_out"],
+                "found_by": ", ".join(f"{n} {m}" for m, n in methods.items()),
+                "missing": ", ".join(item["missing"]),
+                "unreadable": sum(issue["count"] for issue in item["issues"]),
+            }
+        )
+    failed = [c for c in report.get("checks", []) if c.get("status") == "fail"]
+    sales = report.get("tables", {}).get("sales_weekly.csv", {})
+    text = (
+        f"{len(rows)} raw files from {report.get('raw')} became the standard tables in "
+        f"{report.get('out')}. "
+        + (
+            f"{sales.get('daily_rows_rolled_up', 0):,} daily sales rows were rolled up to weeks. "
+            if sales.get("daily_rows_rolled_up")
+            else ""
+        )
+        + (
+            f"{len(failed)} schema checks fail. "
+            if failed
+            else f"All {len(report.get('checks', []))} schema checks pass. "
+        )
+        + (
+            f"Not recognised: {', '.join(report['unrecognised'])}. "
+            if report.get("unrecognised")
+            else ""
+        )
+        + (
+            f"The model mapped fields in {report['model']['calls']} calls."
+            if report.get("model", {}).get("calls")
+            else "No model was used: every field was found by name, a synonym or similarity."
+        )
+    )
+    return _result(
+        "How the raw exports were standardized",
+        text,
+        rows,
+        citations=[{"source": "standardize_report.json", "id": str(report.get("out"))}],
+    )
+
+
+def method_examples(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
+    """Why literal, normalized, fuzzy and the model fail, with real lines."""
+
+    path = ctx.root / "research" / "method_examples.json"
+    if not path.exists():
+        return _result(
+            "Why methods fail",
+            "No report yet. Run: make method-examples (no model is called).",
+        )
+    report = json.loads(path.read_text(encoding="utf-8"))
+    wanted = str(args.get("method") or "").lower()
+    rows: list[dict[str, Any]] = []
+    parts: list[str] = []
+    for data in report.get("datasets", []):
+        for method, entry in data["methods"].items():
+            if wanted and method != wanted:
+                continue
+            parts.append(
+                f"{method} on {data['data']} data: {entry['right']} of {entry['lines']} right"
+            )
+            for group in entry["causes"]:
+                example = group["examples"][0]
+                rows.append(
+                    {
+                        "data": data["data"],
+                        "method": method,
+                        "cause": group["cause"],
+                        "lines": group["lines"],
+                        "example": f"{example['deduction_id']} '{example['reference_text']}'",
+                        "why": example["why"],
+                    }
+                )
+    for miss in report.get("model_misses", []):
+        if wanted in ("", "llm", "model"):
+            rows.append(
+                {
+                    "data": "recorded run",
+                    "method": f"model ({miss['run']})",
+                    "cause": miss.get("failure_mode") or "",
+                    "lines": 1,
+                    "example": f"{miss['deduction_id']} '{miss['reference_text']}'",
+                    "why": miss.get("why") or "",
+                }
+            )
+    text = (
+        "; ".join(parts) + ". Right means: " + report.get("truth", "")
+        if parts
+        else "No method of that name. Methods: literal, normalized, fuzzy_basic, fuzzy, agentic, model."
+    )
+    return _result(
+        "Why each matching method fails",
+        text,
+        rows,
+        citations=[{"source": "research/method_examples.md", "id": "line by line"}],
+    )
+
+
 def technique(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
     path = ctx.root / "research" / "benchmark.json"
     if not path.exists():
@@ -1462,6 +1640,68 @@ REGISTRY: list[Tool] = [
         {},
         model_cost,
         keywords=("cost", "spend", "price", "token", "budget"),
+    ),
+    Tool(
+        "match_routing",
+        "both",
+        "Agentic matching: for one deduction or all, what literal, normalized and fuzzy read, how sure, and which lines need the model",
+        {"deduction_id": "optional deduction id"},
+        match_routing,
+        keywords=(
+            "routing",
+            "agentic",
+            "confidence",
+            "needs the model",
+            "need the model",
+            "sent to the model",
+            "how was it matched",
+            "how is it matched",
+            "which lines",
+            "unsure lines",
+        ),
+    ),
+    Tool(
+        "standardization_report",
+        "both",
+        "How raw silo exports (ERP, finance, field app, DMS) were mapped and converted to the standard tables",
+        {},
+        standardization_report,
+        keywords=(
+            "standardiz",
+            "standardis",
+            "raw data",
+            "raw export",
+            "silo",
+            "ingest",
+            "field mapping",
+            "mapped",
+            "daily to weekly",
+            "daily sales",
+        ),
+    ),
+    Tool(
+        "method_examples",
+        "both",
+        "Why literal, normalized, fuzzy and the model fail, with real example lines",
+        {
+            "method": "optional: literal, normalized, fuzzy_basic, fuzzy, agentic or model"
+        },
+        method_examples,
+        keywords=(
+            "method fail",
+            "methods fail",
+            "literal fail",
+            "normalized fail",
+            "fuzzy fail",
+            "model fail",
+            "llm fail",
+            "why literal",
+            "why normalized",
+            "why fuzzy",
+            "failure examples",
+            "where literal",
+            "where fuzzy",
+        ),
     ),
     Tool(
         "technique",

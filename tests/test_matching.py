@@ -91,15 +91,16 @@ def test_injection_sentence_is_removed_before_the_codes_are_read():
     assert match_one(row, agreements, method="normalized", guard=False) == []
 
 
-def test_fuzzy_keeps_one_agreement_when_two_are_named():
+def test_fuzzy_basic_keeps_one_agreement_when_two_are_named():
     agreements = [
         agreement("A012", "PC-1012", ("S001",)),
         agreement("A018", "PC-1018", ("S002",)),
     ]
     text = "Combined deduction for A012 and A018, codes PC-1012 and PC-1018, outlets S001 and S002."
     row = deduction(text, stores=("S001", "S002"))
-    found = match_one(row, agreements, method="fuzzy")
-    assert len(found) == 1
+    assert len(match_one(row, agreements, method="fuzzy_basic")) == 1
+    # The improved fuzzy reads both codes, as the binding rule does.
+    assert sorted(match_one(row, agreements, method="fuzzy")) == ["A012", "A018"]
 
 
 class MatchPayload(BaseModel):

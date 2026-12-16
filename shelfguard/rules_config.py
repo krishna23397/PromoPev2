@@ -29,7 +29,15 @@ from shelfguard.ruleset import (
 )
 from shelfguard.standardize import DATE_ORDERS, DEFAULT_DATE_ORDER
 
-MATCH_METHODS = ("literal", "normalized", "fuzzy", "llm", "cascade")
+MATCH_METHODS = (
+    "literal",
+    "normalized",
+    "fuzzy",
+    "fuzzy_basic",
+    "agentic",
+    "llm",
+    "cascade",
+)
 SEVERITIES = ("error", "warn", "info")
 
 REQUIRED_AGREEMENT_FIELDS = [
@@ -52,6 +60,13 @@ DEFAULTS: dict[str, Any] = {
         "llm_batch_size": 10,
         "llm_line_cap": 600,
         "llm_can_override": False,
+        # agentic: lines whose free answer is less sure than this go to the model
+        # (0.30 = the lowest third), and only when the spend is approved.
+        "llm_threshold": 0.3,
+        "llm_approved": False,
+        # The most one agentic run may spend on the model (0 = no cap); over it,
+        # nothing is sent and the free answers stand.
+        "llm_max_cost_usd": 0.5,
     },
     "findings": {
         "check_order": list(CHECKS),
@@ -74,6 +89,15 @@ DEFAULTS: dict[str, Any] = {
     },
     # How written agreements become canonical terms (shelfguard/standardize.py).
     "standardize": {"date_order": DEFAULT_DATE_ORDER},
+    # Raw silo exports -> the standard folder (shelfguard/ingest.py), when needed: a
+    # folder already in the standard skips it. The model maps a field only when the
+    # free methods (exact, synonym, similar) cannot and its use is approved.
+    "ingest": {
+        "enabled": False,
+        "min_similarity": 0.6,
+        "use_model": False,
+        "model_approved": False,
+    },
     "agent": {"enabled": True, "case_cap": 12, "step_cap": 6},
     "chat": {
         "max_question_chars": 500,
@@ -164,6 +188,10 @@ def validate(rules: dict[str, Any]) -> None:
     for name in ("llm_batch_size", "llm_line_cap"):
         if int(matching[name]) < 1:
             raise ValueError(f"matching.{name} must be at least 1")
+    if not 0 <= float(matching["llm_threshold"]) <= 1:
+        raise ValueError("matching.llm_threshold must be 0..1")
+    if float(matching["llm_max_cost_usd"]) < 0:
+        raise ValueError("matching.llm_max_cost_usd cannot be negative")
     ruleset(rules)  # checks ratios, check names and regexes
     quality = rules["data_quality"]
     bad = [item for item in quality["hold_severities"] if item not in SEVERITIES]
@@ -173,6 +201,8 @@ def validate(rules: dict[str, Any]) -> None:
         raise ValueError(
             f"standardize.date_order must be one of {', '.join(DATE_ORDERS)}"
         )
+    if not 0 < float(rules["ingest"]["min_similarity"]) <= 1:
+        raise ValueError("ingest.min_similarity must be 0..1")
     agent = rules["agent"]
     if int(agent["case_cap"]) < 0 or not 1 <= int(agent["step_cap"]) <= 50:
         raise ValueError("agent.case_cap >= 0 and agent.step_cap 1..50")
@@ -299,6 +329,9 @@ def step_overrides(rules: dict[str, Any], *, has_model: bool) -> dict[str, dict]
             "llm_batch_size": int(matching["llm_batch_size"]),
             "llm_line_cap": int(matching["llm_line_cap"]),
             "llm_can_override": bool(matching["llm_can_override"]),
+            "llm_threshold": float(matching["llm_threshold"]),
+            "llm_approved": bool(matching["llm_approved"]) and has_model,
+            "llm_max_cost_usd": float(matching["llm_max_cost_usd"]),
             "date_order": date_order,
         },
         "proof": proof,

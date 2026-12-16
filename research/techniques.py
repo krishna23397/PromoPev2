@@ -475,6 +475,7 @@ def hand_set_trial() -> dict[str, Any]:
         ("normalized", True),
         ("normalized", False),
         ("fuzzy", True),
+        ("fuzzy_basic", True),
     ):
         name = method + ("" if guard else ", guard off")
         right = 0

@@ -41,6 +41,7 @@ def method_table(data_dir: Path, limit: int, key_rows: dict | None) -> list[dict
         ("normalized", True),
         ("normalized", False),
         ("fuzzy", True),
+        ("fuzzy_basic", True),
     ):
         started = time.perf_counter()
         decisions = classify(

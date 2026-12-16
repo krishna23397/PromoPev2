@@ -1,0 +1,1440 @@
+{
+ "truth": "The binding rule (normalized) on the clean data, which scores 100% against the answer key (research/scorecard.md). No key is read here.",
+ "rules": {
+  "literal": "reads a code only when it is printed exactly as a code (A012, PC-1012).",
+  "normalized": "reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule.",
+  "fuzzy_basic": "scores each deal by word overlap with the text and keeps only the top one.",
+  "fuzzy": "reads lookalike letters (O for 0, l for 1), zero padding, agreement numbers and serials, and checks the deal against the stores and month.",
+  "agentic": "takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval.",
+  "model": "reads the text like a person, against the retailer's agreements; it costs money and can be wrong."
+ },
+ "datasets": [
+  {
+   "data": "clean",
+   "folder": "data/out",
+   "methods": {
+    "literal": {
+     "rule": "reads a code only when it is printed exactly as a code (A012, PC-1012).",
+     "right": 579,
+     "wrong": 21,
+     "lines": 600,
+     "causes": [
+      {
+       "cause": "a code written with another separator ('A-030', 'NVR004250855')",
+       "lines": 21,
+       "examples": [
+        {
+         "deduction_id": "D0005",
+         "retailer_id": "R004",
+         "reference_text": "RE NVR004250855",
+         "got": [],
+         "right": [
+          "A038"
+         ],
+         "why": "'NVR004250855' is A038. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A038."
+        },
+        {
+         "deduction_id": "D0027",
+         "retailer_id": "R007",
+         "reference_text": "Nov 2025: NV R007-25-7761, A026",
+         "got": [
+          "A026"
+         ],
+         "right": [
+          "A026",
+          "A023"
+         ],
+         "why": "'NV R007-25-7761' is A023. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered A026; right is A026, A023."
+        },
+        {
+         "deduction_id": "D0085",
+         "retailer_id": "R008",
+         "reference_text": "A-030 and A048",
+         "got": [
+          "A048"
+         ],
+         "right": [
+          "A030",
+          "A048"
+         ],
+         "why": "'A-030' is A030. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered A048; right is A030, A048."
+        },
+        {
+         "deduction_id": "D0125",
+         "retailer_id": "R005",
+         "reference_text": "NV-R005-25-9765 + A-061 02/2026",
+         "got": [
+          "A015"
+         ],
+         "right": [
+          "A061",
+          "A015"
+         ],
+         "why": "'A-061' is A061. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered A015; right is A061, A015."
+        }
+       ]
+      }
+     ]
+    },
+    "normalized": {
+     "rule": "reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule.",
+     "right": 600,
+     "wrong": 0,
+     "lines": 600,
+     "causes": []
+    },
+    "fuzzy_basic": {
+     "rule": "scores each deal by word overlap with the text and keeps only the top one.",
+     "right": 413,
+     "wrong": 187,
+     "lines": 600,
+     "causes": [
+      {
+       "cause": "no code; the stores and month decide",
+       "lines": 151,
+       "examples": [
+        {
+         "deduction_id": "D0004",
+         "retailer_id": "R003",
+         "reference_text": "Deducted on INV-R003-315972 for 11/2025",
+         "got": [
+          "A008"
+         ],
+         "right": [
+          "A009"
+         ],
+         "why": "No code, so the stores and month decide, but word overlap picks the deal whose text shares the most words: A008; right is A009."
+        },
+        {
+         "deduction_id": "D0008",
+         "retailer_id": "R007",
+         "reference_text": "NutriVale TPR Nov'25",
+         "got": [
+          "A023"
+         ],
+         "right": [
+          "A027"
+         ],
+         "why": "No code, so the stores and month decide, but word overlap picks the deal whose text shares the most words: A023; right is A027."
+        },
+        {
+         "deduction_id": "D0013",
+         "retailer_id": "R008",
+         "reference_text": "Deducted on INV-R008-275861 for 11/2025",
+         "got": [
+          "A029"
+         ],
+         "right": [
+          "A031"
+         ],
+         "why": "No code, so the stores and month decide, but word overlap picks the deal whose text shares the most words: A029; right is A031."
+        },
+        {
+         "deduction_id": "D0016",
+         "retailer_id": "R004",
+         "reference_text": "Deducted on INV-R004-351924 for 11/2025",
+         "got": [
+          "A011"
+         ],
+         "right": [
+          "A013"
+         ],
+         "why": "No code, so the stores and month decide, but word overlap picks the deal whose text shares the most words: A011; right is A013."
+        }
+       ]
+      },
+      {
+       "cause": "a code written with another separator ('A-030', 'NVR004250855')",
+       "lines": 26,
+       "examples": [
+        {
+         "deduction_id": "D0005",
+         "retailer_id": "R004",
+         "reference_text": "RE NVR004250855",
+         "got": [],
+         "right": [
+          "A038"
+         ],
+         "why": "'NVR004250855' is A038. This method scores each deal by word overlap with the text and keeps only the top one. It answered no agreement; right is A038."
+        },
+        {
+         "deduction_id": "D0019",
+         "retailer_id": "R005",
+         "reference_text": "Promo fee A-016 for Nov'25",
+         "got": [
+          "A014"
+         ],
+         "right": [
+          "A016"
+         ],
+         "why": "'A-016' is A016. This method scores each deal by word overlap with the text and keeps only the top one. It answered A014; right is A016."
+        },
+        {
+         "deduction_id": "D0027",
+         "retailer_id": "R007",
+         "reference_text": "Nov 2025: NV R007-25-7761, A026",
+         "got": [
+          "A023"
+         ],
+         "right": [
+          "A026",
+          "A023"
+         ],
+         "why": "Two deals are named; word overlap keeps only A023, right is A026, A023."
+        },
+        {
+         "deduction_id": "D0056",
+         "retailer_id": "R005",
+         "reference_text": "Agreement A-017 - end cap Dec-25",
+         "got": [
+          "A014"
+         ],
+         "right": [
+          "A017"
+         ],
+         "why": "'A-017' is A017. This method scores each deal by word overlap with the text and keeps only the top one. It answered A014; right is A017."
+        }
+       ]
+      },
+      {
+       "cause": "a deal read that the text does not name",
+       "lines": 10,
+       "examples": [
+        {
+         "deduction_id": "D0052",
+         "retailer_id": "R005",
+         "reference_text": "Promo NV-R005-26-4631",
+         "got": [
+          "A060"
+         ],
+         "right": [],
+         "why": "A060 is not named. This method scores each deal by word overlap with the text and keeps only the top one. It answered A060; right is no agreement."
+        },
+        {
+         "deduction_id": "D0117",
+         "retailer_id": "R007",
+         "reference_text": "S0380 eye level shelf charges Jan-26",
+         "got": [
+          "A147"
+         ],
+         "right": [],
+         "why": "A147 is not named. This method scores each deal by word overlap with the text and keeps only the top one. It answered A147; right is no agreement."
+        },
+        {
+         "deduction_id": "D0129",
+         "retailer_id": "R001",
+         "reference_text": "NutriVale promo price Jan'26",
+         "got": [
+          "A050"
+         ],
+         "right": [],
+         "why": "A050 is not named. This method scores each deal by word overlap with the text and keeps only the top one. It answered A050; right is no agreement."
+        },
+        {
+         "deduction_id": "D0171",
+         "retailer_id": "R003",
+         "reference_text": "NV-R003-26-3569 March 2026",
+         "got": [
+          "A055"
+         ],
+         "right": [],
+         "why": "A055 is not named. This method scores each deal by word overlap with the text and keeps only the top one. It answered A055; right is no agreement."
+        }
+       ]
+      }
+     ]
+    },
+    "fuzzy": {
+     "rule": "reads lookalike letters (O for 0, l for 1), zero padding, agreement numbers and serials, and checks the deal against the stores and month.",
+     "right": 600,
+     "wrong": 0,
+     "lines": 600,
+     "causes": []
+    },
+    "agentic": {
+     "rule": "takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval.",
+     "right": 600,
+     "wrong": 0,
+     "lines": 600,
+     "causes": [],
+     "wrong_but_sent_to_model": 0,
+     "wrong_and_kept": 0
+    }
+   },
+   "model_would_be_asked": {
+    "lines": 0,
+    "calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "why": {},
+    "examples": []
+   }
+  },
+  {
+   "data": "clumsy",
+   "folder": "data/clumsy",
+   "methods": {
+    "literal": {
+     "rule": "reads a code only when it is printed exactly as a code (A012, PC-1012).",
+     "right": 570,
+     "wrong": 30,
+     "lines": 600,
+     "causes": [
+      {
+       "cause": "a code written with another separator ('A-030', 'NVR004250855')",
+       "lines": 12,
+       "examples": [
+        {
+         "deduction_id": "D0005",
+         "retailer_id": "R004",
+         "reference_text": "RE NVR004250855",
+         "got": [],
+         "right": [
+          "A038"
+         ],
+         "why": "'NVR004250855' is A038. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A038."
+        },
+        {
+         "deduction_id": "D0125",
+         "retailer_id": "R005",
+         "reference_text": "NV-R005-25-9765 + A-061 02/2026",
+         "got": [
+          "A015"
+         ],
+         "right": [
+          "A061",
+          "A015"
+         ],
+         "why": "'A-061' is A061. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered A015; right is A061, A015."
+        },
+        {
+         "deduction_id": "D0183",
+         "retailer_id": "R002",
+         "reference_text": "RE NVR002255605",
+         "got": [],
+         "right": [
+          "A005"
+         ],
+         "why": "'NVR002255605' is A005. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A005."
+        },
+        {
+         "deduction_id": "D0203",
+         "retailer_id": "R003",
+         "reference_text": "Mar-26: A055, Nv-r003-26-4871",
+         "got": [
+          "A055"
+         ],
+         "right": [
+          "A055",
+          "A092"
+         ],
+         "why": "'Nv-r003-26-4871' is A092. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered A055; right is A055, A092."
+        }
+       ]
+      },
+      {
+       "cause": "the agreement named by its number ('agrmt no. 14'), not its code",
+       "lines": 5,
+       "examples": [
+        {
+         "deduction_id": "D0027",
+         "retailer_id": "R007",
+         "reference_text": "Nov 2025: NV-R007-25-776l, agreement no 26",
+         "got": [],
+         "right": [
+          "A026",
+          "A023"
+         ],
+         "why": "'agreement no 26' is A026. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A026, A023."
+        },
+        {
+         "deduction_id": "D0253",
+         "retailer_id": "R005",
+         "reference_text": "agrmt no. 143 April 2026 claim",
+         "got": [],
+         "right": [
+          "A143"
+         ],
+         "why": "'agrmt no. 143' is A143. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A143."
+        },
+        {
+         "deduction_id": "D0314",
+         "retailer_id": "R007",
+         "reference_text": "Agreement contract no. 24 - shelf placement 2026-04 kindly adjust",
+         "got": [],
+         "right": [
+          "A024"
+         ],
+         "why": "'contract no. 24' is A024. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A024."
+        },
+        {
+         "deduction_id": "D0382",
+         "retailer_id": "R005",
+         "reference_text": "As per agmt contract no. 105, June 2026 kindly adjust",
+         "got": [],
+         "right": [
+          "A105"
+         ],
+         "why": "'contract no. 105' is A105. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A105."
+        }
+       ]
+      },
+      {
+       "cause": "a code with every character spaced ('A 0 7 1')",
+       "lines": 4,
+       "examples": [
+        {
+         "deduction_id": "D0006",
+         "retailer_id": "R008",
+         "reference_text": "NV R008 2 5 4 0 2 3 ref",
+         "got": [],
+         "right": [
+          "A048"
+         ],
+         "why": "'NV R008 2 5 4 0 2 3' is A048. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A048."
+        },
+        {
+         "deduction_id": "D0231",
+         "retailer_id": "R001",
+         "reference_text": "Agreement A 0 7 1 - end cap April 2026",
+         "got": [],
+         "right": [
+          "A071"
+         ],
+         "why": "'A 0 7 1' is A071. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A071."
+        },
+        {
+         "deduction_id": "D0303",
+         "retailer_id": "R007",
+         "reference_text": "As per agmt A 0 2 8, 05/2026",
+         "got": [],
+         "right": [
+          "A028"
+         ],
+         "why": "'A 0 2 8' is A028. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A028."
+        },
+        {
+         "deduction_id": "D0378",
+         "retailer_id": "R001",
+         "reference_text": "NV R001 2 6 6 4 3 8 May 2026 as discussed",
+         "got": [],
+         "right": [
+          "A126"
+         ],
+         "why": "'NV R001 2 6 6 4 3 8' is A126. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A126."
+        }
+       ]
+      },
+      {
+       "cause": "a scanned letter in place of a digit (O for 0, l for 1)",
+       "lines": 4,
+       "examples": [
+        {
+         "deduction_id": "D0085",
+         "retailer_id": "R008",
+         "reference_text": "AO30 and agmt # 48 pls chk",
+         "got": [],
+         "right": [
+          "A030",
+          "A048"
+         ],
+         "why": "'AO30' is A030. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A030, A048."
+        },
+        {
+         "deduction_id": "D0272",
+         "retailer_id": "R008",
+         "reference_text": "Promo NV-R008-26-Z61Z",
+         "got": [],
+         "right": [
+          "A083"
+         ],
+         "why": "'NV-R008-26-Z61Z' is A083. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A083."
+        },
+        {
+         "deduction_id": "D0350",
+         "retailer_id": "R003",
+         "reference_text": "As per agmt A16B, 05/2026",
+         "got": [],
+         "right": [
+          "A168"
+         ],
+         "why": "'A16B' is A168. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A168."
+        },
+        {
+         "deduction_id": "D0415",
+         "retailer_id": "R001",
+         "reference_text": "Ao7I Jul 2026 claim",
+         "got": [],
+         "right": [
+          "A071"
+         ],
+         "why": "'Ao7I' is A071. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A071."
+        }
+       ]
+      },
+      {
+       "cause": "only the serial of the promo code ('...4463')",
+       "lines": 3,
+       "examples": [
+        {
+         "deduction_id": "D0054",
+         "retailer_id": "R005",
+         "reference_text": "promo ending in 9682 wala deduction",
+         "got": [],
+         "right": [
+          "A040"
+         ],
+         "why": "'ending in 9682' is A040. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A040."
+        },
+        {
+         "deduction_id": "D0067",
+         "retailer_id": "R003",
+         "reference_text": "promo serial 6425 12/2025",
+         "got": [],
+         "right": [
+          "A010"
+         ],
+         "why": "'serial 6425' is A010. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A010."
+        },
+        {
+         "deduction_id": "D0236",
+         "retailer_id": "R007",
+         "reference_text": "promo ending 7543 04/2026 ka claim",
+         "got": [],
+         "right": [
+          "A065"
+         ],
+         "why": "'ending 7543' is A065. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A065."
+        }
+       ]
+      },
+      {
+       "cause": "the promo code broken into scrambled pieces",
+       "lines": 2,
+       "examples": [
+        {
+         "deduction_id": "D0420",
+         "retailer_id": "R007",
+         "reference_text": "6471 / NV R007 26 - 06/2026 ref",
+         "got": [],
+         "right": [
+          "A136"
+         ],
+         "why": "No free reading puts the pieces back together. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A136."
+        },
+        {
+         "deduction_id": "D0560",
+         "retailer_id": "R008",
+         "reference_text": "RE 3526 / NV R008 26 wala deduction",
+         "got": [],
+         "right": [
+          "A109"
+         ],
+         "why": "No free reading puts the pieces back together. This method reads a code only when it is printed exactly as a code (A012, PC-1012). It answered no agreement; right is A109."
+        }
+       ]
+      }
+     ]
+    },
+    "normalized": {
+     "rule": "reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule.",
+     "right": 582,
+     "wrong": 18,
+     "lines": 600,
+     "causes": [
+      {
+       "cause": "the agreement named by its number ('agrmt no. 14'), not its code",
+       "lines": 5,
+       "examples": [
+        {
+         "deduction_id": "D0027",
+         "retailer_id": "R007",
+         "reference_text": "Nov 2025: NV-R007-25-776l, agreement no 26",
+         "got": [],
+         "right": [
+          "A026",
+          "A023"
+         ],
+         "why": "'agreement no 26' is A026. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A026, A023."
+        },
+        {
+         "deduction_id": "D0253",
+         "retailer_id": "R005",
+         "reference_text": "agrmt no. 143 April 2026 claim",
+         "got": [],
+         "right": [
+          "A143"
+         ],
+         "why": "'agrmt no. 143' is A143. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A143."
+        },
+        {
+         "deduction_id": "D0314",
+         "retailer_id": "R007",
+         "reference_text": "Agreement contract no. 24 - shelf placement 2026-04 kindly adjust",
+         "got": [],
+         "right": [
+          "A024"
+         ],
+         "why": "'contract no. 24' is A024. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A024."
+        },
+        {
+         "deduction_id": "D0382",
+         "retailer_id": "R005",
+         "reference_text": "As per agmt contract no. 105, June 2026 kindly adjust",
+         "got": [],
+         "right": [
+          "A105"
+         ],
+         "why": "'contract no. 105' is A105. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A105."
+        }
+       ]
+      },
+      {
+       "cause": "a code with every character spaced ('A 0 7 1')",
+       "lines": 4,
+       "examples": [
+        {
+         "deduction_id": "D0006",
+         "retailer_id": "R008",
+         "reference_text": "NV R008 2 5 4 0 2 3 ref",
+         "got": [],
+         "right": [
+          "A048"
+         ],
+         "why": "'NV R008 2 5 4 0 2 3' is A048. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A048."
+        },
+        {
+         "deduction_id": "D0231",
+         "retailer_id": "R001",
+         "reference_text": "Agreement A 0 7 1 - end cap April 2026",
+         "got": [],
+         "right": [
+          "A071"
+         ],
+         "why": "'A 0 7 1' is A071. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A071."
+        },
+        {
+         "deduction_id": "D0303",
+         "retailer_id": "R007",
+         "reference_text": "As per agmt A 0 2 8, 05/2026",
+         "got": [],
+         "right": [
+          "A028"
+         ],
+         "why": "'A 0 2 8' is A028. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A028."
+        },
+        {
+         "deduction_id": "D0378",
+         "retailer_id": "R001",
+         "reference_text": "NV R001 2 6 6 4 3 8 May 2026 as discussed",
+         "got": [],
+         "right": [
+          "A126"
+         ],
+         "why": "'NV R001 2 6 6 4 3 8' is A126. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A126."
+        }
+       ]
+      },
+      {
+       "cause": "a scanned letter in place of a digit (O for 0, l for 1)",
+       "lines": 4,
+       "examples": [
+        {
+         "deduction_id": "D0085",
+         "retailer_id": "R008",
+         "reference_text": "AO30 and agmt # 48 pls chk",
+         "got": [],
+         "right": [
+          "A030",
+          "A048"
+         ],
+         "why": "'AO30' is A030. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A030, A048."
+        },
+        {
+         "deduction_id": "D0272",
+         "retailer_id": "R008",
+         "reference_text": "Promo NV-R008-26-Z61Z",
+         "got": [],
+         "right": [
+          "A083"
+         ],
+         "why": "'NV-R008-26-Z61Z' is A083. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A083."
+        },
+        {
+         "deduction_id": "D0350",
+         "retailer_id": "R003",
+         "reference_text": "As per agmt A16B, 05/2026",
+         "got": [],
+         "right": [
+          "A168"
+         ],
+         "why": "'A16B' is A168. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A168."
+        },
+        {
+         "deduction_id": "D0415",
+         "retailer_id": "R001",
+         "reference_text": "Ao7I Jul 2026 claim",
+         "got": [],
+         "right": [
+          "A071"
+         ],
+         "why": "'Ao7I' is A071. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A071."
+        }
+       ]
+      },
+      {
+       "cause": "only the serial of the promo code ('...4463')",
+       "lines": 3,
+       "examples": [
+        {
+         "deduction_id": "D0054",
+         "retailer_id": "R005",
+         "reference_text": "promo ending in 9682 wala deduction",
+         "got": [],
+         "right": [
+          "A040"
+         ],
+         "why": "'ending in 9682' is A040. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A040."
+        },
+        {
+         "deduction_id": "D0067",
+         "retailer_id": "R003",
+         "reference_text": "promo serial 6425 12/2025",
+         "got": [],
+         "right": [
+          "A010"
+         ],
+         "why": "'serial 6425' is A010. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A010."
+        },
+        {
+         "deduction_id": "D0236",
+         "retailer_id": "R007",
+         "reference_text": "promo ending 7543 04/2026 ka claim",
+         "got": [],
+         "right": [
+          "A065"
+         ],
+         "why": "'ending 7543' is A065. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A065."
+        }
+       ]
+      },
+      {
+       "cause": "the promo code broken into scrambled pieces",
+       "lines": 2,
+       "examples": [
+        {
+         "deduction_id": "D0420",
+         "retailer_id": "R007",
+         "reference_text": "6471 / NV R007 26 - 06/2026 ref",
+         "got": [],
+         "right": [
+          "A136"
+         ],
+         "why": "No free reading puts the pieces back together. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A136."
+        },
+        {
+         "deduction_id": "D0560",
+         "retailer_id": "R008",
+         "reference_text": "RE 3526 / NV R008 26 wala deduction",
+         "got": [],
+         "right": [
+          "A109"
+         ],
+         "why": "No free reading puts the pieces back together. This method reads a code in any spacing (A 012, PC1012) but needs its own letters and digits; the binding rule. It answered no agreement; right is A109."
+        }
+       ]
+      }
+     ]
+    },
+    "fuzzy_basic": {
+     "rule": "scores each deal by word overlap with the text and keeps only the top one.",
+     "right": 361,
+     "wrong": 239,
+     "lines": 600,
+     "causes": [
+      {
+       "cause": "no code; the stores and month decide",
+       "lines": 151,
+       "examples": [
+        {
+         "deduction_id": "D0004",
+         "retailer_id": "R003",
+         "reference_text": "Deducted on INV-R003-315972 for 11/2025",
+         "got": [
+          "A008"
+         ],
+         "right": [
+          "A009"
+         ],
+         "why": "No code, so the stores and month decide, but word overlap picks the deal whose text shares the most words: A008; right is A009."
+        },
+        {
+         "deduction_id": "D0008",
+         "retailer_id": "R007",
+         "reference_text": "NutriVale TPR Nov'25",
+         "got": [
+          "A023"
+         ],
+         "right": [
+          "A027"
+         ],
+         "why": "No code, so the stores and month decide, but word overlap picks the deal whose text shares the most words: A023; right is A027."
+        },
+        {
+         "deduction_id": "D0013",
+         "retailer_id": "R008",
+         "reference_text": "Deducted on INV-R008-275861 for 11/2025",
+         "got": [
+          "A029"
+         ],
+         "right": [
+          "A031"
+         ],
+         "why": "No code, so the stores and month decide, but word overlap picks the deal whose text shares the most words: A029; right is A031."
+        },
+        {
+         "deduction_id": "D0016",
+         "retailer_id": "R004",
+         "reference_text": "Deducted on INV-R004-351924 for 11/2025",
+         "got": [
+          "A011"
+         ],
+         "right": [
+          "A013"
+         ],
+         "why": "No code, so the stores and month decide, but word overlap picks the deal whose text shares the most words: A011; right is A013."
+        }
+       ]
+      },
+      {
+       "cause": "a code with every character spaced ('A 0 7 1')",
+       "lines": 30,
+       "examples": [
+        {
+         "deduction_id": "D0006",
+         "retailer_id": "R008",
+         "reference_text": "NV R008 2 5 4 0 2 3 ref",
+         "got": [
+          "A029"
+         ],
+         "right": [
+          "A048"
+         ],
+         "why": "'NV R008 2 5 4 0 2 3' is A048. This method scores each deal by word overlap with the text and keeps only the top one. It answered A029; right is A048."
+        },
+        {
+         "deduction_id": "D0081",
+         "retailer_id": "R003",
+         "reference_text": "NV R003 2 5 4 1 5 3 Dec 2025 kindly adjust",
+         "got": [
+          "A008"
+         ],
+         "right": [
+          "A009"
+         ],
+         "why": "'NV R003 2 5 4 1 5 3' is A009. This method scores each deal by word overlap with the text and keeps only the top one. It answered A008; right is A009."
+        },
+        {
+         "deduction_id": "D0096",
+         "retailer_id": "R006",
+         "reference_text": "NV R006 2 5 9 9 4 2 Jan-26",
+         "got": [
+          "A063"
+         ],
+         "right": [
+          "A044"
+         ],
+         "why": "'NV R006 2 5 9 9 4 2' is A044. This method scores each deal by word overlap with the text and keeps only the top one. It answered A063; right is A044."
+        },
+        {
+         "deduction_id": "D0124",
+         "retailer_id": "R001",
+         "reference_text": "ref: NV R001 2 6 2 2 1 3 pls chk",
+         "got": [
+          "A001"
+         ],
+         "right": [
+          "A050"
+         ],
+         "why": "'NV R001 2 6 2 2 1 3' is A050. This method scores each deal by word overlap with the text and keeps only the top one. It answered A001; right is A050."
+        }
+       ]
+      },
+      {
+       "cause": "a scanned letter in place of a digit (O for 0, l for 1)",
+       "lines": 27,
+       "examples": [
+        {
+         "deduction_id": "D0003",
+         "retailer_id": "R001",
+         "reference_text": "Promo NV-R001-25-O966 wala deduction",
+         "got": [
+          "A001"
+         ],
+         "right": [
+          "A002"
+         ],
+         "why": "'NV-R001-25-O966' is A002. This method scores each deal by word overlap with the text and keeps only the top one. It answered A001; right is A002."
+        },
+        {
+         "deduction_id": "D0020",
+         "retailer_id": "R006",
+         "reference_text": "NV-R006-25-So17 wala deduction",
+         "got": [
+          "A020"
+         ],
+         "right": [
+          "A041"
+         ],
+         "why": "'NV-R006-25-So17' is A041. This method scores each deal by word overlap with the text and keeps only the top one. It answered A020; right is A041."
+        },
+        {
+         "deduction_id": "D0085",
+         "retailer_id": "R008",
+         "reference_text": "AO30 and agmt # 48 pls chk",
+         "got": [],
+         "right": [
+          "A030",
+          "A048"
+         ],
+         "why": "'AO30' is A030. This method scores each deal by word overlap with the text and keeps only the top one. It answered no agreement; right is A030, A048."
+        },
+        {
+         "deduction_id": "D0101",
+         "retailer_id": "R007",
+         "reference_text": "NV-R007-25-BB43",
+         "got": [
+          "A023"
+         ],
+         "right": [
+          "A046"
+         ],
+         "why": "'NV-R007-25-BB43' is A046. This method scores each deal by word overlap with the text and keeps only the top one. It answered A023; right is A046."
+        }
+       ]
+      },
+      {
+       "cause": "a code written with another separator ('A-030', 'NVR004250855')",
+       "lines": 11,
+       "examples": [
+        {
+         "deduction_id": "D0005",
+         "retailer_id": "R004",
+         "reference_text": "RE NVR004250855",
+         "got": [],
+         "right": [
+          "A038"
+         ],
+         "why": "'NVR004250855' is A038. This method scores each deal by word overlap with the text and keeps only the top one. It answered no agreement; right is A038."
+        },
+        {
+         "deduction_id": "D0056",
+         "retailer_id": "R005",
+         "reference_text": "Agreement A-017 - end cap Dec-25",
+         "got": [
+          "A014"
+         ],
+         "right": [
+          "A017"
+         ],
+         "why": "'A-017' is A017. This method scores each deal by word overlap with the text and keeps only the top one. It answered A014; right is A017."
+        },
+        {
+         "deduction_id": "D0125",
+         "retailer_id": "R005",
+         "reference_text": "NV-R005-25-9765 + A-061 02/2026",
+         "got": [
+          "A015"
+         ],
+         "right": [
+          "A061",
+          "A015"
+         ],
+         "why": "Two deals are named; word overlap keeps only A015, right is A061, A015."
+        },
+        {
+         "deduction_id": "D0183",
+         "retailer_id": "R002",
+         "reference_text": "RE NVR002255605",
+         "got": [],
+         "right": [
+          "A005"
+         ],
+         "why": "'NVR002255605' is A005. This method scores each deal by word overlap with the text and keeps only the top one. It answered no agreement; right is A005."
+        }
+       ]
+      },
+      {
+       "cause": "a deal read that the text does not name",
+       "lines": 10,
+       "examples": [
+        {
+         "deduction_id": "D0052",
+         "retailer_id": "R005",
+         "reference_text": "Promo NV-R005-26-463l",
+         "got": [
+          "A060"
+         ],
+         "right": [],
+         "why": "A060 is not named. This method scores each deal by word overlap with the text and keeps only the top one. It answered A060; right is no agreement."
+        },
+        {
+         "deduction_id": "D0117",
+         "retailer_id": "R007",
+         "reference_text": "S0380 eye level shelf charges Jan-26",
+         "got": [
+          "A147"
+         ],
+         "right": [],
+         "why": "A147 is not named. This method scores each deal by word overlap with the text and keeps only the top one. It answered A147; right is no agreement."
+        },
+        {
+         "deduction_id": "D0129",
+         "retailer_id": "R001",
+         "reference_text": "NutriVale promo price Jan'26",
+         "got": [
+          "A050"
+         ],
+         "right": [],
+         "why": "A050 is not named. This method scores each deal by word overlap with the text and keeps only the top one. It answered A050; right is no agreement."
+        },
+        {
+         "deduction_id": "D0171",
+         "retailer_id": "R003",
+         "reference_text": "NV-R003-26-3569 March 2026",
+         "got": [
+          "A055"
+         ],
+         "right": [],
+         "why": "A055 is not named. This method scores each deal by word overlap with the text and keeps only the top one. It answered A055; right is no agreement."
+        }
+       ]
+      },
+      {
+       "cause": "the agreement named by its number ('agrmt no. 14'), not its code",
+       "lines": 9,
+       "examples": [
+        {
+         "deduction_id": "D0001",
+         "retailer_id": "R001",
+         "reference_text": "contract no. 4 Nov'25 claim",
+         "got": [
+          "A001"
+         ],
+         "right": [
+          "A004"
+         ],
+         "why": "'contract no. 4' is A004. This method scores each deal by word overlap with the text and keeps only the top one. It answered A001; right is A004."
+        },
+        {
+         "deduction_id": "D0027",
+         "retailer_id": "R007",
+         "reference_text": "Nov 2025: NV-R007-25-776l, agreement no 26",
+         "got": [
+          "A023"
+         ],
+         "right": [
+          "A026",
+          "A023"
+         ],
+         "why": "Two deals are named; word overlap keeps only A023, right is A026, A023."
+        },
+        {
+         "deduction_id": "D0154",
+         "retailer_id": "R007",
+         "reference_text": "agrmt no. 47 Jan-26 claim",
+         "got": [
+          "A064"
+         ],
+         "right": [
+          "A047"
+         ],
+         "why": "'agrmt no. 47' is A047. This method scores each deal by word overlap with the text and keeps only the top one. It answered A064; right is A047."
+        },
+        {
+         "deduction_id": "D0215",
+         "retailer_id": "R001",
+         "reference_text": "agreement no 86 Mar'26 claim wala deduction",
+         "got": [
+          "A050"
+         ],
+         "right": [
+          "A086"
+         ],
+         "why": "'agreement no 86' is A086. This method scores each deal by word overlap with the text and keeps only the top one. It answered A050; right is A086."
+        }
+       ]
+      },
+      {
+       "cause": "the agreement named by a spelled number ('deal fourteen')",
+       "lines": 1,
+       "examples": [
+        {
+         "deduction_id": "D0128",
+         "retailer_id": "R004",
+         "reference_text": "As per agmt deal eleven, Jan-26",
+         "got": [
+          "A058"
+         ],
+         "right": [
+          "A011"
+         ],
+         "why": "'deal eleven' is A011. This method scores each deal by word overlap with the text and keeps only the top one. It answered A058; right is A011."
+        }
+       ]
+      }
+     ]
+    },
+    "fuzzy": {
+     "rule": "reads lookalike letters (O for 0, l for 1), zero padding, agreement numbers and serials, and checks the deal against the stores and month.",
+     "right": 595,
+     "wrong": 5,
+     "lines": 600,
+     "causes": [
+      {
+       "cause": "a deal read that the text does not name",
+       "lines": 3,
+       "examples": [
+        {
+         "deduction_id": "D0052",
+         "retailer_id": "R005",
+         "reference_text": "Promo NV-R005-26-463l",
+         "got": [
+          "A060"
+         ],
+         "right": [],
+         "why": "Fuzzy read: 'NV-R005-26-463l' reads as A060 (code, 0.82). It answered A060; right is no agreement."
+        },
+        {
+         "deduction_id": "D0157",
+         "retailer_id": "R005",
+         "reference_text": "Promo fee A 7 7 9 for February 2026",
+         "got": [
+          "A077"
+         ],
+         "right": [],
+         "why": "Fuzzy read: 'A 7 7' reads as A077 (code, 0.81). It answered A077; right is no agreement."
+        },
+        {
+         "deduction_id": "D0497",
+         "retailer_id": "R005",
+         "reference_text": "Promo NV-R005-25-9O9B wala deduction",
+         "got": [
+          "A016"
+         ],
+         "right": [],
+         "why": "Fuzzy read: 'NV-R005-25-9O9B' reads as A016 (code, 0.81). It answered A016; right is no agreement."
+        }
+       ]
+      },
+      {
+       "cause": "the promo code broken into scrambled pieces",
+       "lines": 2,
+       "examples": [
+        {
+         "deduction_id": "D0420",
+         "retailer_id": "R007",
+         "reference_text": "6471 / NV R007 26 - 06/2026 ref",
+         "got": [],
+         "right": [
+          "A136"
+         ],
+         "why": "Fuzzy read: no deal named and none covers the stores. It answered no agreement; right is A136."
+        },
+        {
+         "deduction_id": "D0560",
+         "retailer_id": "R008",
+         "reference_text": "RE 3526 / NV R008 26 wala deduction",
+         "got": [],
+         "right": [
+          "A109"
+         ],
+         "why": "Fuzzy read: no deal named and none covers the stores. It answered no agreement; right is A109."
+        }
+       ]
+      }
+     ]
+    },
+    "agentic": {
+     "rule": "takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval.",
+     "right": 586,
+     "wrong": 14,
+     "lines": 600,
+     "causes": [
+      {
+       "cause": "the agreement named by its number ('agrmt no. 14'), not its code",
+       "lines": 5,
+       "examples": [
+        {
+         "deduction_id": "D0027",
+         "retailer_id": "R007",
+         "reference_text": "Nov 2025: NV-R007-25-776l, agreement no 26",
+         "got": [],
+         "right": [
+          "A026",
+          "A023"
+         ],
+         "why": "'agreement no 26' is A026. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A026, A023.",
+         "confidence": 0.25,
+         "sent_to_model": true
+        },
+        {
+         "deduction_id": "D0253",
+         "retailer_id": "R005",
+         "reference_text": "agrmt no. 143 April 2026 claim",
+         "got": [],
+         "right": [
+          "A143"
+         ],
+         "why": "'agrmt no. 143' is A143. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A143.",
+         "confidence": 0.25,
+         "sent_to_model": true
+        },
+        {
+         "deduction_id": "D0314",
+         "retailer_id": "R007",
+         "reference_text": "Agreement contract no. 24 - shelf placement 2026-04 kindly adjust",
+         "got": [],
+         "right": [
+          "A024"
+         ],
+         "why": "'contract no. 24' is A024. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A024.",
+         "confidence": 0.25,
+         "sent_to_model": true
+        },
+        {
+         "deduction_id": "D0382",
+         "retailer_id": "R005",
+         "reference_text": "As per agmt contract no. 105, June 2026 kindly adjust",
+         "got": [],
+         "right": [
+          "A105"
+         ],
+         "why": "'contract no. 105' is A105. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A105.",
+         "confidence": 0.25,
+         "sent_to_model": true
+        }
+       ]
+      },
+      {
+       "cause": "a scanned letter in place of a digit (O for 0, l for 1)",
+       "lines": 4,
+       "examples": [
+        {
+         "deduction_id": "D0085",
+         "retailer_id": "R008",
+         "reference_text": "AO30 and agmt # 48 pls chk",
+         "got": [],
+         "right": [
+          "A030",
+          "A048"
+         ],
+         "why": "'AO30' is A030. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A030, A048.",
+         "confidence": 0.25,
+         "sent_to_model": true
+        },
+        {
+         "deduction_id": "D0272",
+         "retailer_id": "R008",
+         "reference_text": "Promo NV-R008-26-Z61Z",
+         "got": [],
+         "right": [
+          "A083"
+         ],
+         "why": "'NV-R008-26-Z61Z' is A083. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A083.",
+         "confidence": 0.25,
+         "sent_to_model": true
+        },
+        {
+         "deduction_id": "D0350",
+         "retailer_id": "R003",
+         "reference_text": "As per agmt A16B, 05/2026",
+         "got": [],
+         "right": [
+          "A168"
+         ],
+         "why": "'A16B' is A168. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A168.",
+         "confidence": 0.25,
+         "sent_to_model": true
+        },
+        {
+         "deduction_id": "D0415",
+         "retailer_id": "R001",
+         "reference_text": "Ao7I Jul 2026 claim",
+         "got": [],
+         "right": [
+          "A071"
+         ],
+         "why": "'Ao7I' is A071. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A071.",
+         "confidence": 0.25,
+         "sent_to_model": true
+        }
+       ]
+      },
+      {
+       "cause": "only the serial of the promo code ('...4463')",
+       "lines": 3,
+       "examples": [
+        {
+         "deduction_id": "D0054",
+         "retailer_id": "R005",
+         "reference_text": "promo ending in 9682 wala deduction",
+         "got": [],
+         "right": [
+          "A040"
+         ],
+         "why": "'ending in 9682' is A040. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A040.",
+         "confidence": 0.25,
+         "sent_to_model": true
+        },
+        {
+         "deduction_id": "D0067",
+         "retailer_id": "R003",
+         "reference_text": "promo serial 6425 12/2025",
+         "got": [],
+         "right": [
+          "A010"
+         ],
+         "why": "'serial 6425' is A010. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A010.",
+         "confidence": 0.25,
+         "sent_to_model": true
+        },
+        {
+         "deduction_id": "D0236",
+         "retailer_id": "R007",
+         "reference_text": "promo ending 7543 04/2026 ka claim",
+         "got": [],
+         "right": [
+          "A065"
+         ],
+         "why": "'ending 7543' is A065. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A065.",
+         "confidence": 0.25,
+         "sent_to_model": true
+        }
+       ]
+      },
+      {
+       "cause": "the promo code broken into scrambled pieces",
+       "lines": 2,
+       "examples": [
+        {
+         "deduction_id": "D0420",
+         "retailer_id": "R007",
+         "reference_text": "6471 / NV R007 26 - 06/2026 ref",
+         "got": [],
+         "right": [
+          "A136"
+         ],
+         "why": "No free reading puts the pieces back together. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A136.",
+         "confidence": 0.1,
+         "sent_to_model": true
+        },
+        {
+         "deduction_id": "D0560",
+         "retailer_id": "R008",
+         "reference_text": "RE 3526 / NV R008 26 wala deduction",
+         "got": [],
+         "right": [
+          "A109"
+         ],
+         "why": "No free reading puts the pieces back together. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A109.",
+         "confidence": 0.25,
+         "sent_to_model": true
+        }
+       ]
+      }
+     ],
+     "wrong_but_sent_to_model": 14,
+     "wrong_and_kept": 0
+    }
+   },
+   "model_would_be_asked": {
+    "lines": 42,
+    "calls": 8,
+    "input_tokens": 6426,
+    "output_tokens": 3480,
+    "why": {
+     "the text names a deal no free method reads surely (garbled code, number or serial)": 16,
+     "the text names something (a code fragment or number) and no reading finds a deal": 26
+    },
+    "examples": [
+     {
+      "deduction_id": "D0027",
+      "reference_text": "Nov 2025: NV-R007-25-776l, agreement no 26",
+      "free_answer": [],
+      "confidence": 0.25,
+      "why": "the text names a deal no free method reads surely (garbled code, number or serial)"
+     },
+     {
+      "deduction_id": "D0033",
+      "reference_text": "5184 / NV R007 25 / Nov'25 ka claim",
+      "free_answer": [
+       "A024"
+      ],
+      "confidence": 0.1,
+      "why": "the text names something (a code fragment or number) and no reading finds a deal"
+     },
+     {
+      "deduction_id": "D0044",
+      "reference_text": "3421 / NV R001 25 - 2025-12",
+      "free_answer": [
+       "A004"
+      ],
+      "confidence": 0.1,
+      "why": "the text names something (a code fragment or number) and no reading finds a deal"
+     },
+     {
+      "deduction_id": "D0052",
+      "reference_text": "Promo NV-R005-26-463l",
+      "free_answer": [],
+      "confidence": 0.25,
+      "why": "the text names a deal no free method reads surely (garbled code, number or serial)"
+     },
+     {
+      "deduction_id": "D0054",
+      "reference_text": "promo ending in 9682 wala deduction",
+      "free_answer": [],
+      "confidence": 0.25,
+      "why": "the text names a deal no free method reads surely (garbled code, number or serial)"
+     },
+     {
+      "deduction_id": "D0061",
+      "reference_text": "Promo fee deal # 732 for Nov 2025",
+      "free_answer": [],
+      "confidence": 0.1,
+      "why": "the text names something (a code fragment or number) and no reading finds a deal"
+     },
+     {
+      "deduction_id": "D0064",
+      "reference_text": "3499 / NV R007 25 - Dec'25 wala deduction",
+      "free_answer": [
+       "A027"
+      ],
+      "confidence": 0.1,
+      "why": "the text names something (a code fragment or number) and no reading finds a deal"
+     },
+     {
+      "deduction_id": "D0067",
+      "reference_text": "promo serial 6425 12/2025",
+      "free_answer": [],
+      "confidence": 0.25,
+      "why": "the text names a deal no free method reads surely (garbled code, number or serial)"
+     }
+    ]
+   }
+  }
+ ],
+ "model_misses": [
+  {
+   "run": "llm",
+   "deduction_id": "D0359",
+   "reference_text": "endcap fee May-26",
+   "got": [],
+   "right": [
+    "A070"
+   ],
+   "failure_mode": "missed store and date match",
+   "why": "The reference names no agreement code. A070 covers both cited stores, S0019 and S0022, and is active throughout May 2026."
+  }
+ ]
+}

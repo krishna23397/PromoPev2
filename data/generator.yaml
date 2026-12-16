@@ -34,3 +34,12 @@ data_quality_plants:
   sales_unknown_product: 2
   sales_bad_value: 3                 # negative units
   sales_contradict_visits: 4         # a failing shop-month that still sold well
+
+# Clumsy mode (python data/clumsy.py, make clumsy): a harder copy of a finished data
+# folder. Only deductions.csv reference_text and visits.csv rep_notes are rewritten,
+# and each rewrite keeps its meaning (the same deal, the same shelf), so the answer
+# key still holds. Off unless you run it; raw source files are never touched.
+clumsy:
+  deductions: 0.4   # share of references that name a code, garbled (OCR, "agrmt no. 4", "promo ending 0966", ...)
+  notes: 0.4        # share of rep notes rewritten (abbreviations, typos, Hinglish)
+  seed: 7

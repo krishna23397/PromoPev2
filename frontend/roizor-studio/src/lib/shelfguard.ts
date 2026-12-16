@@ -26,23 +26,49 @@ export type Score = {
 };
 
 export type RunConfig = {
-  source: "generate" | "folder" | "connector";
+  source: "generate" | "folder" | "connector" | "raw";
   /** With source "connector": the saved connector the run reads first (Configure) */
   connector_id?: string;
   seed: number;
   folder: string;
-  match_method: "normalized" | "literal" | "fuzzy" | "llm" | "cascade";
+  match_method: "normalized" | "literal" | "fuzzy" | "fuzzy_basic" | "agentic" | "llm" | "cascade";
   guard_references: boolean;
   auto_file_limit_inr: number | null;
   method: "rules" | "agent";
   agent_case_cap: number;
   agent_step_cap: number;
   use_model: boolean;
+  /** agentic matching: the model may be asked about the lines no free method can be trusted with */
+  llm_approved?: boolean;
   data_quality_gate: boolean;
   /** The master filter: the run reads only these retailers and months; null runs everything */
   scope?: Scope | null;
   /** Start it even when the same run already finished (repeated model answers then come from the cache) */
   force?: boolean;
+};
+/** Agentic matching before it runs: who answers each line, how sure, and what the model would cost */
+export type MatchRoute = {
+  deduction_id: string;
+  retailer_id: string;
+  reference_text: string;
+  literal: string;
+  normalized: string;
+  fuzzy: string;
+  answer: string;
+  answered_by: "rules" | "fuzzy" | "model";
+  confidence: number;
+  reason: string;
+  evidence: string;
+  needs_model: boolean;
+};
+export type MatchPlan = {
+  threshold: number;
+  model: string;
+  approved_in_rules: boolean;
+  max_cost_usd: number;
+  summary: { lines: number; bands: Record<string, number>; answered_by: Record<string, number>; needs_model: number; why: Record<string, number> };
+  estimate: { lines: number; calls: number; input_tokens: number; output_tokens: number; cost_usd: number | null; priced: boolean };
+  lines: MatchRoute[];
 };
 /** Which deployment each task uses, "" when offline */
 /** What the master filter can pick: each retailer with its lines and money, and every month with a line */
@@ -255,6 +281,10 @@ export type ChatAnswer = {
   limit_reached?: boolean;
   /** What this chat has used so far, this answer included */
   session?: SessionUsage;
+  /** The context window this answer had: recent turns, a summary of older ones, what the chat remembers */
+  context?: { window_turns: number; turns: number; summary: string; remembered: Record<string, string>; from_question: Record<string, string>; tokens: number; max_tool_calls: number; rows_to_model: number };
+  /** How the answer was reached, step by step, from what actually ran */
+  steps?: string[];
 };
 
 /** One chat's usage: the question counter and the cost receipt */

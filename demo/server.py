@@ -69,6 +69,9 @@ DEFAULTS: dict[str, Any] = {
     "agent_case_cap": 12,
     "agent_step_cap": 6,
     "use_model": False,
+    # agentic matching: may the model be asked about the lines no free method can
+    # be trusted with? Off lists them with the estimated cost instead.
+    "llm_approved": False,
     "data_quality_gate": False,
     # The master filter for a run: {retailers, from, to}; None runs everything.
     "scope": None,
@@ -810,8 +813,8 @@ def _score_stamp(data_dir: Path) -> str:
 def _config(payload: dict) -> dict[str, Any]:
     config = dict(DEFAULTS)
     config.update({key: payload[key] for key in DEFAULTS if key in payload})
-    if config["source"] not in ("generate", "folder", "connector"):
-        raise ValueError("source must be generate, folder or connector")
+    if config["source"] not in ("generate", "folder", "connector", "raw"):
+        raise ValueError("source must be generate, folder, connector or raw")
     try:
         config["seed"] = int(config["seed"])
     except (TypeError, ValueError):
@@ -835,16 +838,21 @@ def _config(payload: dict) -> dict[str, Any]:
         if not (folder / "deductions.csv").exists():
             raise ValueError(f"{folder} has no deductions.csv")
         config["folder"] = str(folder.resolve())
-    if config["match_method"] not in (
-        "normalized",
-        "literal",
-        "fuzzy",
-        "llm",
-        "cascade",
-    ):
-        raise ValueError(
-            "match method must be normalized, literal, fuzzy, llm, or cascade"
-        )
+    if config["source"] == "raw":
+        from shelfguard.rules_config import load_rules
+
+        if not load_rules(ROOT)["ingest"]["enabled"]:
+            raise ValueError(
+                "standardizing raw exports is off: turn on ingest.enabled on Rules"
+            )
+        folder = Path(str(config["folder"]).strip()).expanduser()
+        if not folder.is_absolute():
+            folder = ROOT / folder
+        if not folder.is_dir() or not any(folder.rglob("*.csv")):
+            raise ValueError(f"{folder} has no CSV exports to standardize")
+        config["folder"] = str(folder.resolve())
+    if config["match_method"] not in MATCH_METHODS:
+        raise ValueError(f"match method must be one of {', '.join(MATCH_METHODS)}")
     if config["match_method"] in ("llm", "cascade") and not config.get("use_model"):
         raise ValueError(
             "llm and cascade need the model: tick 'Use the model from .env'"
@@ -873,6 +881,11 @@ def _config(payload: dict) -> dict[str, Any]:
     config["guard_references"] = bool(config["guard_references"])
     config["data_quality_gate"] = bool(config["data_quality_gate"])
     config["use_model"] = bool(config["use_model"])
+    config["llm_approved"] = bool(config.get("llm_approved"))
+    if config["llm_approved"] and not config["use_model"]:
+        raise ValueError(
+            "approving model spend needs the model: tick 'Use the model from .env'"
+        )
     scope = from_payload(config.get("scope"))
     config["scope"] = None if scope.everything else scope.as_dict()
     if config["use_model"] and not _model_provider():
@@ -1019,6 +1032,75 @@ def _already_finished(fingerprint: str) -> dict[str, Any] | None:
     return last
 
 
+MATCH_METHODS = (
+    "normalized",
+    "literal",
+    "fuzzy",
+    "fuzzy_basic",
+    "agentic",
+    "llm",
+    "cascade",
+)
+
+
+def match_plan(data_dir: Path, threshold: float | None = None) -> dict[str, Any]:
+    """Agentic matching before it runs: every line's free answer and confidence, the
+    lines that would need the model, and what asking it would cost. No model call."""
+    from shelfguard.agreements import load_agreements
+    from shelfguard.csvdata import load_deductions, read_rows
+    from shelfguard.match_router import estimate, route_all, summary
+    from shelfguard.rules_config import load_rules, ruleset
+
+    rules = load_rules(ROOT)
+    matching = rules["matching"]
+    level = float(matching["llm_threshold"] if threshold is None else threshold)
+    views = load_agreements(
+        data_dir / "agreements",
+        read_rows(data_dir / "stores.csv"),
+        rules["standardize"]["date_order"],
+    )
+    deductions = load_deductions(data_dir / "deductions.csv")
+    routes = route_all(
+        deductions,
+        views,
+        threshold=level,
+        guard=bool(matching["guard_references"]),
+        ruleset=ruleset(rules),
+    )
+    price_in = price_out = 0.0
+    label = ""
+    if _model_provider():
+        try:
+            from contract.model import make_models
+
+            models = make_models()
+            if models:
+                match_model = models.get("match") or models["default"]
+                price_in = match_model.price_in_per_mtok
+                price_out = match_model.price_out_per_mtok
+                label = match_model.label
+        except Exception:  # noqa: BLE001 - a plan without prices is still a plan
+            pass
+    plan = estimate(
+        routes,
+        deductions,
+        views,
+        batch_size=int(matching["llm_batch_size"]),
+        price_in_per_mtok=price_in,
+        price_out_per_mtok=price_out,
+    )
+    ordered = sorted(routes, key=lambda route: (route.confidence, route.deduction_id))
+    return {
+        "threshold": level,
+        "model": label,
+        "approved_in_rules": bool(matching["llm_approved"]),
+        "max_cost_usd": float(matching["llm_max_cost_usd"]),
+        "summary": summary(routes),
+        "estimate": plan.as_dict(),
+        "lines": [route.as_row() for route in ordered[:300]],
+    }
+
+
 def _model_provider() -> str:
     provider = os.environ.get("MODEL_PROVIDER", "").strip().lower()
     return "" if provider in ("", "none", "offline") else provider
@@ -1058,6 +1140,59 @@ def _read_connector(config: dict[str, Any]) -> Path:
     return folder
 
 
+def standardize_folder(raw: Path, log: Any = None) -> tuple[Path, dict[str, Any]]:
+    """Raw silo exports into a fresh standard folder under data/imports/, with the
+    report. The model maps a field only when the rules allow it and approve it."""
+    from shelfguard import upload
+    from shelfguard.ingest import ingest
+    from shelfguard.rules_config import load_rules
+
+    rules = load_rules(ROOT)
+    settings = rules["ingest"]
+    model = None
+    if settings["use_model"] and settings["model_approved"] and _model_provider():
+        from contract.model import make_models
+
+        models = make_models()
+        model = models["default"] if models else None
+    folder = upload.new_folder(ROOT, under="imports", prefix="standardized")
+    report = ingest(
+        raw,
+        folder,
+        date_order=str(rules["standardize"]["date_order"]),
+        min_similarity=float(settings["min_similarity"]),
+        model=model,
+        root=ROOT,
+    )
+    report["raw"] = _relative(raw)
+    report["out"] = _relative(folder)
+    (folder / "standardize_report.json").write_text(
+        json.dumps(report, indent=1, ensure_ascii=False, default=str) + "\n",
+        encoding="utf-8",
+    )
+    if log:
+        for item in report["files"]:
+            log(
+                f"{item['file']} -> {item['table']} ({item['grain']}): "
+                f"{item['rows_in']} rows in, {item['rows_out']} out"
+            )
+        if report["unrecognised"]:
+            log("Not recognised: " + ", ".join(report["unrecognised"]))
+    upload.prune(ROOT, keep=[Handler.data_dir, folder], under="imports")
+    return folder, report
+
+
+def _latest_standardize_report() -> dict[str, Any]:
+    folders = sorted(
+        (ROOT / "data" / "imports").glob("standardized-*/standardize_report.json"),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    if not folders:
+        return {}
+    return json.loads(folders[0].read_text(encoding="utf-8"))
+
+
 def _run_job(config: dict[str, Any]) -> None:
     try:
         if config["source"] == "generate":
@@ -1076,6 +1211,24 @@ def _run_job(config: dict[str, Any]) -> None:
             )
         elif config["source"] == "connector":
             data_dir = _read_connector(config)
+        elif config["source"] == "raw":
+            JOB.log.append(
+                f"Standardizing the raw exports in {_relative(Path(config['folder']))}."
+            )
+            data_dir, report = standardize_folder(
+                Path(config["folder"]), JOB.log.append
+            )
+            failed = [c for c in report["checks"] if c["status"] == "fail"]
+            if failed:
+                raise RuntimeError(
+                    f"The standardized data fails {len(failed)} schema checks, so nothing "
+                    "was run: "
+                    + " ".join(f"{c['title']}: {c['detail']}" for c in failed)
+                )
+            JOB.log.append(
+                f"Standardized into {_relative(data_dir)}: all {len(report['checks'])} schema checks pass."
+            )
+            config["folder"] = str(data_dir)
         else:
             data_dir = Path(config["folder"])
             JOB.log.append(f"Using the data in {data_dir}.")
@@ -1093,6 +1246,7 @@ def _run_job(config: dict[str, Any]) -> None:
                 + (
                     f"; matching uses {models['match'].label}."
                     if config["match_method"] in ("llm", "cascade")
+                    or (config["match_method"] == "agentic" and config["llm_approved"])
                     else "; matching is rules only, no model."
                 )
             )
@@ -1153,6 +1307,7 @@ def _run_job(config: dict[str, Any]) -> None:
                     **overrides["matched"],
                     "match_method": config["match_method"],
                     "guard_references": config["guard_references"],
+                    "llm_approved": config["llm_approved"] and model is not None,
                 },
                 "proof": proof,
             },
@@ -1205,10 +1360,7 @@ def _run_job(config: dict[str, Any]) -> None:
                     or (STATE.get("ran_seed") == config["seed"])
                 )
             )
-            ids = {
-                row["deduction_id"]
-                for row in read_rows(run_dir / "deductions.csv")
-            }
+            ids = {row["deduction_id"] for row in read_rows(run_dir / "deductions.csv")}
             merged = merge_results(
                 Handler.results_path if same_data else None,
                 results_out,
@@ -1277,7 +1429,11 @@ def scope_choices(loaded: dict, data_dir: Path) -> dict[str, Any]:
     names = _retailer_names(data_dir)
     _per, months = loaded["index"].facets()
     retailers = [
-        {"id": rid, "name": names.get(rid, ""), **per.get(rid, {"lines": 0, "amount": 0, "disputable": 0})}
+        {
+            "id": rid,
+            "name": names.get(rid, ""),
+            **per.get(rid, {"lines": 0, "amount": 0, "disputable": 0}),
+        }
         for rid in sorted(set(names) | set(per))
     ]
     return {
@@ -1776,13 +1932,14 @@ class Handler(BaseHTTPRequestHandler):
         if not target.is_relative_to(root) or not target.is_file():
             target = root / "index.html"  # the app's own router reads the path
         kind = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-        if kind.startswith("text/") or kind in ("application/javascript", "image/svg+xml"):
+        if kind.startswith("text/") or kind in (
+            "application/javascript",
+            "image/svg+xml",
+        ):
             kind += "; charset=utf-8"
         # Built assets carry a hash in their name, so they never change: cache them
         cache = (
-            "public, max-age=31536000, immutable"
-            if "/assets/" in path
-            else "no-cache"
+            "public, max-age=31536000, immutable" if "/assets/" in path else "no-cache"
         )
         self._send(200, target.read_bytes(), kind, cache)
         return True
@@ -1912,6 +2069,17 @@ class Handler(BaseHTTPRequestHandler):
                     409, {"error": load_error(exc, self.data_dir, self.results_path)}
                 )
             return
+        if parsed.path == "/api/ingest/report":
+            self._json(200, _latest_standardize_report())
+            return
+        if parsed.path == "/api/method_examples":
+            # Why each matching method fails, with real lines (research/method_examples.py).
+            path = ROOT / "research" / "method_examples.json"
+            self._json(
+                200,
+                json.loads(path.read_text(encoding="utf-8")) if path.exists() else {},
+            )
+            return
         if parsed.path == "/api/benchmark":
             path = ROOT / "research" / "benchmark.json"
             self._json(
@@ -1962,6 +2130,16 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/pipeline":
             self._json(200, pipeline_spec())
+            return
+        if parsed.path == "/api/match/plan":
+            query = parse_qs(parsed.query)
+            try:
+                level = float(query["threshold"][0]) if query.get("threshold") else None
+                if level is not None and not 0 <= level <= 1:
+                    raise ValueError("threshold must be 0..1")
+                self._json(200, match_plan(self.data_dir, level))
+            except (OSError, csv.Error, ValueError) as exc:
+                self._json(409, {"error": str(exc)})
             return
         if parsed.path == "/api/retailers":
             self._json(200, _retailer_names(self.data_dir))
@@ -2104,6 +2282,22 @@ class Handler(BaseHTTPRequestHandler):
         except (json.JSONDecodeError, ValueError):
             self._json(400, {"error": "body must be json"})
             return
+        if parsed.path == "/api/ingest":
+            # Standardize raw exports without running: the report shows what each file
+            # became, which column is which field and how sure, and what failed to read.
+            try:
+                config = _config({"source": "raw", "folder": payload.get("folder", "")})
+                if JOB.lock.locked():
+                    raise ValueError("a run is going; standardize after it")
+                _folder, report = standardize_folder(Path(config["folder"]))
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            except (OSError, csv.Error) as exc:
+                self._json(409, {"error": str(exc)})
+                return
+            self._json(200, report)
+            return
         if parsed.path == "/api/chat":
             from shelfguard.assistant import answer
 
@@ -2229,7 +2423,9 @@ def main() -> None:
     if args.ui is not None:
         ui = args.ui.resolve()
         if not (ui / "index.html").is_file():
-            parser.error(f"{ui} has no index.html: build the app first (npx vite build)")
+            parser.error(
+                f"{ui} has no index.html: build the app first (npx vite build)"
+            )
         Handler.ui_dir = ui
     Handler.data_dir = args.data_dir.resolve()
     Handler.results_path = args.results.resolve()

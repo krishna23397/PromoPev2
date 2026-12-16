@@ -701,6 +701,23 @@ function Answer({ a, agent, onAsk }: { a: ChatAnswer; agent?: string; onAsk?: (q
       {/* How it was answered (the tools, the sources, the time and cost): there for anyone who asks, folded away */}
       <details className="sg-a__how">
         <summary>How this answer was worked out</summary>
+        {a.steps && a.steps.length > 0 && (
+          <ol className="small" style={{ margin: "4px 0", paddingLeft: 20, display: "grid", gap: 2 }} aria-label="Steps">
+            {a.steps.map((s, i) => (
+              <li key={i}>{s}</li>
+            ))}
+          </ol>
+        )}
+        {a.context && (
+          <div className="sg-chips" aria-label="Context window">
+            <Badge tone="neutral" title="Recent questions and answers this answer could see">{`Context: ${a.context.turns} of ${a.context.window_turns} turns`}</Badge>
+            {a.context.summary && <Badge tone="neutral" title={a.context.summary}>Older turns summarised</Badge>}
+            {Object.entries(a.context.remembered).map(([k, v]) => (
+              <Badge key={k} tone="purple" title="Remembered from this chat: a follow-up can say it instead of the id">{`remembers ${k.replace(/_id$/, "")} ${v}`}</Badge>
+            ))}
+            <Badge tone="neutral" title="The conversation text given to the model, about 4 characters a token">{`~${a.context.tokens} context tokens`}</Badge>
+          </div>
+        )}
         {a.tools.length > 0 && (
           <div className="sg-a__tools">
             {a.tools.map((t, i) => (

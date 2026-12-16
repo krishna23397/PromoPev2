@@ -106,6 +106,7 @@ Anything else is valid.
 - **Rep notes override the checkbox,** in English, Hinglish and Tamil-English ("display illa", "old rate"). A note can only remove compliance, never add it.
 - **Data-quality scan.** It covers amendments with no base, reversed or impossible dates, stores of another retailer, duplicate or future visits, unknown shops and products in sales, negative units, and contradicting notes. The generator plants 32 such faults; each is reported with its real-world impact.
 - **Quality gate (a setting, off by default).** When on, a line that rests on an error-level issue is held for review instead of being filed.
+- **Raw silo exports, standardized when needed** (`shelfguard/ingest.py`, `ingest.enabled`). ERP masters, a finance claims export, the field app's visit log and distributors' daily bills each name and write things their own way. Each file is matched to a standard table and each column to a field: its own name, a name other systems use (Outlet Code, Claim No, MRP), a close name whose values fit (abbreviations such as Dt, Cd, Amt are read), or, only when allowed and approved, the model. Values become the standard: dates, money (whole rupees an int, paise kept to two places), Yes/No and OOS/Available as checkboxes, comma lists as pipes, "Nov-2025" as the claim period, and daily bills summed into Monday weeks. An empty checkbox stays empty, so the quality scan still finds it. A report lists every mapping with a raw and a standard sample value, every value it could not read, the schema checks and the quality scan. `make silos` writes such exports from `data/out`; `make ingest` turns them back, and the result equals `data/out` table for table.
 
 ### Matching, measured
 
@@ -113,17 +114,33 @@ Anything else is valid.
 | --- | --- | --- | --- |
 | literal | 95% | $0 | Misses codes split by a space or missing a hyphen |
 | **normalized (chosen)** | **100%** | **$0** | Recovers every literal and fuzzy miss |
-| fuzzy | 69% | $0 | Guesses when the note names no code; would file earned lines |
+| fuzzy_basic (the first fuzzy) | 69% | $0 | Word overlap; guesses when the note names no code; would file earned lines |
+| fuzzy (improved) | 100% | $0 | Reads lookalike letters, spaced and zero-padded codes, agreement numbers and serials; checks the deal against the stores and month |
+| agentic | 100% | $0 on clean data | Rules and fuzzy answer for free; the model only for lines under 0.30 confidence, with approval |
 | model on every line | 100% | ~16× cascade | Slow, and in 2 of 3 runs missed one line |
 | cascade | 100% | $0.0016 | Rules first; the model sees only the ~8 uncertain lines |
 
 Every miss is saved with its file and line. A second model judges the AI's misses (matcher wrong, key questionable, or text insufficient). The decision and its reasoning are in `research/decision_note.md`.
 
+**Clumsy data** (`make clumsy`: references garbled the way scans and hurried typing do, rep notes in abbreviations, typos and Hinglish, on top of `data/out`; settings in `data/generator.yaml`). Right means the binding rule's answer on the clean data, so no answer key is read:
+
+| Method | Right of 600 | Note |
+| --- | --- | --- |
+| literal | 570 | |
+| normalized | 582 | Misses agreement numbers, spaced characters, lookalike letters, serials, scrambled codes |
+| fuzzy_basic | 361 | |
+| fuzzy (improved) | 595 | |
+| agentic, free answers | 586 | The 14 it gets wrong are all among the 42 lines it would send to the model (with approval) |
+
+**Agentic matching** (`shelfguard/match_router.py`, `matching.method: agentic`). Every line is read three ways for free, and how far they agree gives a confidence from 0 to 1 and the method that answers it: the rules, or fuzzy when it reads a garbled code surely. Lines under `matching.llm_threshold` (0.30, the lowest third) go to the model only when `matching.llm_approved` is on and the estimate is within `matching.llm_max_cost_usd`; otherwise their free answer stands and the run lists them with the estimated cost. Run pipeline shows the plan before anything is spent (`/api/match/plan`), and every line's routing is in `clean.match_routing`.
+
+**Why each method fails, line by line** (`make method-examples` → `research/method_examples.md`, and on Research & proof). For literal, normalized, fuzzy_basic, fuzzy and agentic, on clean and clumsy data: the lines each gets wrong, grouped by what defeated it (a code with another separator, every character spaced, a lookalike letter, an agreement number, a serial, a scrambled code, no code), with real examples and the reason in words; and the model's own recorded misses. No model is called to make it.
+
 ### Where it is agentic, and where it deliberately isn't
 
 - **Not agentic: the finding itself.** These are exact fraction comparisons, so they are right every time, free, and explainable to a retailer.
 - **The analyst agent** (`check_proof`). For lines that can't be filed, capped at 12 per run, a tool loop decides what to read. Its tools are the deduction, the agreement after amendments, the visits, coverage, sales and data quality. It writes a brief with the next action. It can't change a finding; if it disagrees, it flags the line for the analyst.
-- **The chat planner.** The model chooses from 27 bounded tools, with at most a set number of tool calls per question.
+- **The chat planner.** The model chooses from 30 bounded tools, with at most a set number of tool calls per question.
 - **Without a model, everything still runs.** The analyst gets a rule-written brief, and the chat uses a keyword planner over the same tools.
 
 ### The assistant (`shelfguard/assistant/`)
@@ -136,10 +153,13 @@ guard → question limit → data (cached per version) → answer cache → AI b
       → grounding check → "not sure" check → redact → record (memory, trace, cost)
 ```
 
-- **27 tools in a registry.** 9 business tools, 11 technical tools and 7 that serve both. Each has typed arguments and a mode. The technical tools (rules in use, data lineage, techniques, security, model cost) are reachable through the API. `set_rule` is the only tool that writes, and it validates before writing `rules.yaml`.
+- **30 tools in a registry.** 9 business tools, 11 technical tools and 10 that serve both. Each has typed arguments and a mode. The technical tools (rules in use, data lineage, techniques, security, model cost) are reachable through the API. `set_rule` is the only tool that writes, and it validates before writing `rules.yaml`.
 - **Read-only SQL** over DuckDB (`query_data`). One SELECT only, with no file or network access and locked settings; 5-second timeout, 200 rows, 512 MB, 2 threads.
 - **Retrieval (RAG)** over the agreements, the documentation and the block manifests. BM25 picks the top 20, a weighted re-ranker orders them (term coverage, exact id, title, proximity), and the model re-ranks the top 8 when one is on.
 - **Memory** in SQLite: turns, a summary of older turns, remembered ids, an answer cache, metrics and trace spans.
+- **Context window, shown.** Every answer says what it was given: how many recent turns of the window, whether older turns were summarised, what the chat remembers (the last retailer, store or deal), what the question names, and about how many tokens that is.
+- **Reasoning steps, shown.** Every answer lists how it was reached: the question checked, what was read and remembered, why the rules or the model planned it, each tool run with its arguments and rows, the number check, and when it was unsure. The steps are built from what actually ran, never from the model's hidden reasoning, so they cannot claim a step that did not happen.
+- **Tools for the new work:** `match_routing` (how a line is matched, how sure, and which lines need the model), `method_examples` (why each method fails) and `standardization_report` (how raw exports became the standard).
 - **Rules first.** If the rules fully cover a question, it is answered with no model call. A question with words the rules don't cover goes to the model.
 - **Grounding.** Every number in a model answer must appear in a tool result; otherwise the tool's own text is shown and the event is logged.
 - **Versioned.** Each answer carries the prompt, tool, rules and data versions; the cache keys use them, so a change invalidates old answers.
@@ -175,6 +195,7 @@ guard → question limit → data (cached per version) → answer cache → AI b
 - **Upload** a folder, files or a .zip. It is schema-checked against `data/SCHEMA.md` before anything runs.
 - **Connectors.** A folder, PostgreSQL, MySQL, SQL Server, Snowflake or BigQuery. Database drivers are installed only when needed, so the default install stays light.
 - **Filtered runs.** Every finding depends only on one retailer and one month, so a run, a page or a question on a slice gives exactly the answer the whole data would. An index by retailer and month reads only the buckets needed.
+- **Raw exports** from silos, standardized first (above): a run source of its own, and a report on Configure.
 - **Synthetic data generator** driven by `data/generator.yaml`. The same seed gives the same files, with 32 planted faults chosen so they can't change the scored answers.
 
 ### The API (`demo/server.py`)

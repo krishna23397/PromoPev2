@@ -17,7 +17,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
 import { Icon } from "@/components/studio/Icon";
-import { FileStackIcon, ListChecksIcon, PencilIcon, PlayIcon, PlugIcon, PlusIcon, TrashIcon, UploadIcon } from "@/lib/icons";
+import { FileStackIcon, GitMergeIcon, ListChecksIcon, PencilIcon, PlayIcon, PlugIcon, PlusIcon, TrashIcon, UploadIcon } from "@/lib/icons";
 import { navigate } from "@/lib/router";
 import {
   MAX_UPLOAD_BYTES,
@@ -39,7 +39,7 @@ import {
   type SchemaCheck,
   type UploadResult,
 } from "@/lib/shelfguard";
-import { ErrorBox, Section, StatusIcon } from "./parts";
+import { DataTable, ErrorBox, Section, StatusIcon } from "./parts";
 import { ConnectorsSkeleton } from "./Skeleton";
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -111,8 +111,145 @@ export function ConfigureView({ job, onRun }: { job: Job | null; onRun: (over?: 
   return (
     <>
       <UploadPanel job={job} onRun={onRun} />
+      <StandardizePanel job={job} onRun={onRun} />
       {conn.error ? <ErrorBox error={conn.error} /> : !conn.data ? <ConnectorsSkeleton /> : <ConnectorsPanel data={conn.data} reload={conn.reload} job={job} onRun={onRun} />}
     </>
+  );
+}
+
+type IngestMapping = { target: string; source: string; method: string; score: number; sample_in: string; sample_out: string };
+type IngestFile = { file: string; table: string; table_score: number; rows_in: number; rows_out: number; grain: string; mapping: IngestMapping[]; ignored: string[]; missing: string[]; issues: { field: string; count: number; examples: string[]; what: string }[] };
+type IngestReport = {
+  raw: string;
+  out: string;
+  files: IngestFile[];
+  unrecognised: string[];
+  tables: Record<string, { rows: number; from: string[]; daily_rows_rolled_up?: number; weeks_in_two_sources?: number }>;
+  missing_tables: string[];
+  checks: SchemaCheck[];
+  quality: { severity: string; file: string; kind: string; count: number; impact: string }[];
+  model: { used: boolean; calls: number; cost_usd: number };
+  seconds: number;
+};
+
+/** Raw silo exports (ERP, finance, field app, DMS) -> the standard folder: which file is which table,
+ * which column is which field and how it was found, what could not be read, and the schema checks. */
+function StandardizePanel({ job, onRun }: { job: Job | null; onRun: (over?: Partial<RunConfig>) => Promise<void> }) {
+  const last = useApi<IngestReport | Record<string, never>>("/api/ingest/report");
+  const [folder, setFolder] = useState("data/silos");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [report, setReport] = useState<IngestReport | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const shown = report ?? (last.data && "files" in last.data ? (last.data as IngestReport) : null);
+  const go = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setReport(await api<IngestReport>("/api/ingest", { method: "POST", body: { folder } }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const failed = shown?.checks.filter((c) => c.status === "fail").length ?? 0;
+  return (
+    <Section title="Standardize raw exports" icon={GitMergeIcon} aside={<span className="small muted">when the data is in silos · rules: ingest.enabled</span>}>
+      <p className="small muted" style={{ margin: 0 }}>
+        Point at a folder of raw exports: ERP masters, a finance claims export, the field app's visit log, distributors' daily bills.
+        Each file is matched to a standard table and each column to a field: by its name, a name other systems use, a close name whose
+        values fit, or, only when approved, the model. Dates, money (whole rupees or paise), checkboxes, lists and claim periods are
+        converted, daily sales are rolled up to weeks, and the schema checks and data-quality scan run on the result.
+      </p>
+      <div style={{ display: "flex", gap: 12, alignItems: "end", flexWrap: "wrap" }}>
+        <div style={{ minWidth: 320, flex: 1 }}>
+          <TextField label="Raw exports folder" value={folder} onChange={(e) => setFolder(e.target.value)} hint="make silos writes data/silos from data/out" />
+        </div>
+        <Button variant="secondary" icon={<Icon icon={GitMergeIcon} />} loading={busy} disabled={busy || running(job)} onClick={go}>
+          Standardize
+        </Button>
+        <Button
+          variant="primary"
+          icon={<Icon icon={PlayIcon} />}
+          disabled={busy || running(job) || !shown || failed > 0}
+          onClick={() => onRun({ source: "raw", folder, force: true }).catch((e: Error) => setError(e.message))}
+        >
+          Standardize and run
+        </Button>
+      </div>
+      {error && <ErrorBox error={error} />}
+      {shown && (
+        <div style={{ display: "grid", gap: 12 }}>
+          <div className="sg-chips">
+            <Badge tone={failed ? "danger" : "success"} dot>{failed ? `${failed} schema checks fail` : `All ${shown.checks.length} schema checks pass`}</Badge>
+            <Badge tone="neutral">{`${shown.files.length} files read · ${shown.seconds}s`}</Badge>
+            {shown.tables["sales_weekly.csv"]?.daily_rows_rolled_up ? <Badge tone="info">{`${shown.tables["sales_weekly.csv"].daily_rows_rolled_up.toLocaleString()} daily rows rolled up to weeks`}</Badge> : null}
+            {shown.unrecognised.length > 0 && <Badge tone="warning">{`Not recognised: ${shown.unrecognised.join(", ")}`}</Badge>}
+            {shown.missing_tables.length > 0 && <Badge tone="warning">{`No file for: ${shown.missing_tables.join(", ")}`}</Badge>}
+            <Badge tone="neutral">{shown.model.used ? `Model: ${shown.model.calls} calls, $${shown.model.cost_usd.toFixed(4)}` : "No model used"}</Badge>
+            <span className="small muted">{`${shown.raw} -> ${shown.out}`}</span>
+          </div>
+          <DataTable
+            flat
+            label="What each file became"
+            rows={shown.files.map((f) => ({ ...f, fields: `${f.mapping.length} mapped${f.missing.length ? `, missing ${f.missing.join(", ")}` : ""}`, problems: f.issues.reduce((n, i) => n + i.count, 0) }))}
+            rowKey={(r) => r.file}
+            selected={open}
+            onRow={(r) => setOpen(open === r.file ? null : r.file)}
+            columns={[
+              { key: "file", label: "Raw file", render: (r) => <span className="mono small">{r.file}</span> },
+              { key: "table", label: "Standard table" },
+              { key: "grain", label: "Grain" },
+              { key: "rows_in", label: "Rows in", num: true },
+              { key: "rows_out", label: "Rows out", num: true },
+              { key: "fields", label: "Fields" },
+              { key: "problems", label: "Unreadable values", num: true },
+            ]}
+          />
+          {shown.files
+            .filter((f) => f.file === open)
+            .map((f) => (
+              <div key={f.file} style={{ display: "grid", gap: 8 }}>
+                <b className="small">{`${f.file}: column by column`}</b>
+                <DataTable
+                  flat
+                  label="Field mapping"
+                  rows={f.mapping}
+                  rowKey={(m) => m.target}
+                  columns={[
+                    { key: "target", label: "Standard field" },
+                    { key: "source", label: "Raw column", render: (m) => <span className="mono small">{m.source}</span> },
+                    { key: "method", label: "Found by", render: (m) => <Badge tone={m.method === "model" ? "purple" : m.method === "similar" ? "info" : "neutral"}>{m.method}</Badge> },
+                    { key: "score", label: "Sure", num: true, render: (m) => m.score.toFixed(2) },
+                    { key: "sample_in", label: "Raw value", render: (m) => <span className="mono small">{m.sample_in}</span> },
+                    { key: "sample_out", label: "Standard value", render: (m) => <span className="mono small">{m.sample_out}</span> },
+                  ]}
+                />
+                {f.ignored.length > 0 && <p className="small muted" style={{ margin: 0 }}>{`Not used: ${f.ignored.join(", ")}`}</p>}
+                {f.issues.map((i) => (
+                  <p key={i.field} className="small sev-warn" style={{ margin: 0 }}>{`${i.field}: ${i.what} (${i.examples.join(", ")})`}</p>
+                ))}
+              </div>
+            ))}
+          {shown.quality.length > 0 && (
+            <DataTable
+              flat
+              label="Data quality on the standardized data"
+              rows={shown.quality}
+              rowKey={(q) => `${q.file}-${q.kind}`}
+              columns={[
+                { key: "severity", label: "Severity", render: (q) => <span className={`sev-${q.severity}`}>{q.severity}</span> },
+                { key: "file", label: "File" },
+                { key: "kind", label: "Issue" },
+                { key: "count", label: "Count", num: true },
+                { key: "impact", label: "Impact", render: (q) => <span className="small">{q.impact}</span> },
+              ]}
+            />
+          )}
+        </div>
+      )}
+    </Section>
   );
 }
 

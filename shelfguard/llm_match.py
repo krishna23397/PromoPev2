@@ -9,6 +9,10 @@ agreements is thrown away, and a line it skipped falls back to the rule.
   cascade  the rule matches every line; only the lines the rule is unsure of
            go to the model. By default the model's answer is recorded for review
            and the rule stands; `can_override` lets it replace the rule's match.
+  agentic  the router (shelfguard/match_router.py) picks the lines: `only` names
+           them and `base` holds each line's free answer (rules or fuzzy). The
+           model's answer is used for the lines it was asked about, because no
+           free method could be trusted with them.
 """
 
 from __future__ import annotations
@@ -135,17 +139,22 @@ def llm_match(
     guard: bool = True,
     can_override: bool = False,
     ruleset: RuleSet = DEFAULT,
+    only: Sequence[str] | None = None,
+    base: dict[str, list[str]] | None = None,
 ) -> LlmResult:
-    """Match with the model. See the module docstring for llm and cascade."""
+    """Match with the model. See the module docstring for llm, cascade and agentic."""
 
     agreement_list = list(agreements)
-    rule = {
+    rule = base or {
         deduction.deduction_id: match_one(
             deduction, agreement_list, method="normalized", guard=guard, ruleset=ruleset
         )
         for deduction in deductions
     }
-    if method == "cascade":
+    if only is not None:
+        wanted_ids = set(only)
+        queue = [item for item in deductions if item.deduction_id in wanted_ids]
+    elif method == "cascade":
         queue = [
             deduction
             for deduction in deductions
@@ -234,7 +243,7 @@ def llm_match(
         model_answer = answers.get(deduction_id)
         if model_answer is None:
             final[deduction_id] = rule[deduction_id]
-        elif method == "llm" or can_override:
+        elif method in ("llm", "agentic") or can_override:
             final[deduction_id] = model_answer
         else:
             final[deduction_id] = rule[deduction_id]

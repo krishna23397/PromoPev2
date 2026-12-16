@@ -24,6 +24,8 @@ data_needed:
 writes:
   - clean.matches
   - clean.match_review
+  - clean.match_routing
+  - clean.match_plan
 needs_approval: false
 settings:
   date_order:
@@ -31,7 +33,7 @@ settings:
     description: How a slash date in an agreement is read, DMY or MDY.
   match_method:
     default: normalized
-    description: normalized, literal, fuzzy, llm, or cascade. The use case runs normalized; cascade asks the model only about lines the rule is unsure of.
+    description: normalized, literal, fuzzy, fuzzy_basic, agentic, llm, or cascade. The use case runs normalized; agentic reads each line three ways for free and asks the model, with approval, only about the lines none of them can be trusted with; cascade asks the model about lines the rule is unsure of.
   guard_references:
     default: true
     description: Drop a sentence that tells the reader to ignore the rules or to match a different agreement.
@@ -47,5 +49,14 @@ settings:
   llm_can_override:
     default: false
     description: Whether a cascade answer from the model replaces the rule's match. Off records it for review.
+  llm_threshold:
+    default: 0.3
+    description: agentic. A line whose free answer is less sure than this (0 to 1) needs the model.
+  llm_approved:
+    default: false
+    description: agentic. Whether the model may be called for those lines. Off lists them with the estimated cost.
+  llm_max_cost_usd:
+    default: 0.5
+    description: agentic. Most one run may spend on the model; over it nothing is sent. 0 is no cap.
 use_case_types:
   - process_automation
