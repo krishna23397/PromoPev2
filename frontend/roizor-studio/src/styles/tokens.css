@@ -29,6 +29,8 @@
   /* Page surfaces and lines (affectUI's own defaults where a token isn't set) */
   --page-bg: var(--aui-subtle, #f7f7f7);
   --page-surface: var(--aui-surface, #ffffff);
+  --modal-backdrop: rgba(0, 0, 0, 0.45);
+  --modal-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
   --page-app: var(--page-surface);
   --page-line: var(--aui-border, #ececec);
   --page-ink: var(--aui-ink, #171717);

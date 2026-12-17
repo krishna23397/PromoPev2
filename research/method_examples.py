@@ -46,6 +46,7 @@ LIMITS = {
     "fuzzy_basic": "scores each deal by word overlap with the text and keeps only the top one.",
     "fuzzy": "reads lookalike letters (O for 0, l for 1), zero padding, agreement numbers and serials, and checks the deal against the stores and month.",
     "agentic": "takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval.",
+    "agentic_approved": "agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json.",
     "model": "reads the text like a person, against the retailer's agreements; it costs money and can be wrong.",
 }
 
@@ -205,10 +206,22 @@ def examine(
 ) -> dict[str, Any]:
     deductions, agreements = _load(data_dir)
     answers = _answers(deductions, agreements)
+    approved = HERE / f"agentic_approved_{name}.json"
+    methods_here: tuple[str, ...] = METHODS
+    record: dict[str, Any] = {}
+    if approved.exists():
+        record = json.loads(approved.read_text(encoding="utf-8"))
+        answers["agentic_approved"] = {
+            item.deduction_id: record["matches"].get(
+                item.deduction_id, answers["agentic"][item.deduction_id]
+            )
+            for item in deductions
+        }
+        methods_here = (*METHODS, "agentic_approved")
     by_id = {item.deduction_id: item for item in deductions}
     routes = {route.deduction_id: route for route in route_all(deductions, agreements)}
     methods: dict[str, Any] = {}
-    for method in METHODS:
+    for method in methods_here:
         wrong: dict[str, list[dict[str, Any]]] = {}
         right = 0
         for deduction_id, got in answers[method].items():
@@ -267,6 +280,11 @@ def examine(
     reasons: dict[str, int] = {}
     for route in unsure:
         reasons[route.reason] = reasons.get(route.reason, 0) + 1
+    if record:
+        methods["agentic_approved"]["model_run"] = {
+            k: record.get(k)
+            for k in ("threshold_lines", "calls", "cost_usd", "seconds", "input_tokens", "output_tokens")
+        }
     return {
         "data": name,
         "folder": shown_path(data_dir),

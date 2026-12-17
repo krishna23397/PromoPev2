@@ -28,7 +28,7 @@ import { DeductionsView } from "@/components/shelfguard/Deductions";
 import { AgreementsView } from "@/components/shelfguard/Agreements";
 import { QualityView, RulesView } from "@/components/shelfguard/DataRules";
 import { VisitsView } from "@/components/shelfguard/Visits";
-import { MetricsView, ResearchView, RunView } from "@/components/shelfguard/Prove";
+import { MetricsView, ResearchView, RunView, useModelApproval } from "@/components/shelfguard/Prove";
 import { ChatView } from "@/components/shelfguard/Chat";
 import { AskPanel } from "@/components/shelfguard/AskPanel";
 import { ErrorBox } from "@/components/shelfguard/parts";
@@ -105,12 +105,14 @@ export default function ShelfGuardPage({ path }: { path: string }) {
   }, [path]);
 
   /** Starts a run with the settings in use, changed by `over`; a run that cannot start throws */
+  // Every run goes through the model approval: a run that would ask the model first shows what it would send
+  const approval = useModelApproval(start, setRunError);
   const runOrThrow = async (over: Partial<RunConfig> = {}) => {
     setRunError("");
     const cfg = await fetch("/api/config", { cache: "no-store" }).then((r) => r.json() as Promise<{ defaults: RunConfig; current: RunConfig }>).catch(() => null);
     const base = cfg ? { ...cfg.defaults, ...(cfg.current?.source ? cfg.current : {}) } : {};
     // A run follows the master filter: the blocks, and the model, read only its slice
-    await start({ ...base, scope: scopeBody(getScope()), ...over });
+    await approval.request({ ...base, scope: scopeBody(getScope()), ...over });
   };
   /** As Run again: a run that cannot start shows its error at the top of the page */
   const run = async (over: Partial<RunConfig> = {}) => {
@@ -163,7 +165,7 @@ export default function ShelfGuardPage({ path }: { path: string }) {
       case "rules":
         return <RulesView />;
       case "run":
-        return <RunView job={job} onRun={(c) => start(c).then(() => undefined)} />;
+        return <RunView job={job} onRun={(c) => approval.request(c)} />;
       case "research":
         return <ResearchView overview={o} />;
       case "metrics":
@@ -232,6 +234,7 @@ export default function ShelfGuardPage({ path }: { path: string }) {
         </div>
       </header>
       <AskPanel open={asking && !chat} onClose={() => setAsking(false)} />
+      {approval.dialog}
       <div className="studio__frame">
         <main className="studio__design" aria-labelledby="sg-title">
           <ResizablePanelGroup key={narrow ? "narrow" : "wide"} direction="horizontal" className="studio__body">

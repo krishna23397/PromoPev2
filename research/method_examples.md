@@ -42,6 +42,7 @@ Written by `python -m research.method_examples`. The binding rule (normalized) o
 | fuzzy_basic | 361 | 239 | scores each deal by word overlap with the text and keeps only the top one. |
 | fuzzy | 595 | 5 | reads lookalike letters (O for 0, l for 1), zero padding, agreement numbers and serials, and checks the deal against the stores and month. |
 | agentic | 586 | 14 | takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. |
+| agentic_approved | 592 | 8 | agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. |
 
 Agentic's 14 wrong free answers: 14 are among the lines it sends to the model (with approval), 0 are kept without asking.
 
@@ -130,6 +131,19 @@ Agentic's 14 wrong free answers: 14 are among the lines it sends to the model (w
 - **the promo code broken into scrambled pieces** (2 lines)
   - D0420 `6471 / NV R007 26 - 06/2026 ref`: No free reading puts the pieces back together. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A136.
   - D0560 `RE 3526 / NV R008 26 wala deduction`: No free reading puts the pieces back together. This method takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval. It answered no agreement; right is A109.
+
+### Where agentic_approved fails
+
+- **a scanned letter in place of a digit (O for 0, l for 1)** (4 lines)
+  - D0085 `AO30 and agmt # 48 pls chk`: 'AO30' is A030. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A030, A048.
+  - D0272 `Promo NV-R008-26-Z61Z`: 'NV-R008-26-Z61Z' is A083. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A083.
+- **the agreement named by its number ('agrmt no. 14'), not its code** (2 lines)
+  - D0027 `Nov 2025: NV-R007-25-776l, agreement no 26`: 'agreement no 26' is A026. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A026, A023.
+  - D0397 `As per agmt contract no. 95, 07/2026`: 'contract no. 95' is A095. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A095.
+- **only the serial of the promo code ('...4463')** (1 lines)
+  - D0067 `promo serial 6425 12/2025`: 'serial 6425' is A010. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A010.
+- **the promo code broken into scrambled pieces** (1 lines)
+  - D0560 `RE 3526 / NV R008 26 wala deduction`: No free reading puts the pieces back together. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A109.
 
 ### What agentic would ask the model: 42 lines, 8 calls, ~6426 tokens in
 

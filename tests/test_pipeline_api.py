@@ -102,3 +102,28 @@ def test_the_kpis_add_up(tmp_path: Path) -> None:
         1 for d in report["deals"] if d["lift_pct"] is not None
     )
     assert not report["scored"] and head["filed_inr"] == 0
+
+
+def test_the_desk_reads_env_without_overriding(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    server = _server()
+    env = tmp_path / ".env"
+    env.write_text(
+        '# a comment\nexport SG_TEST_A=one\nSG_TEST_B="two words"\nSG_TEST_C=three # note\nSG_TEST_SET=new\nnot a line\n',
+        encoding="utf-8",
+    )
+    for key in ("SG_TEST_A", "SG_TEST_B", "SG_TEST_C"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("SG_TEST_SET", "kept")
+    added = server.load_env_file(env)
+    import os
+
+    assert sorted(added) == ["SG_TEST_A", "SG_TEST_B", "SG_TEST_C"]
+    assert (
+        os.environ["SG_TEST_A"],
+        os.environ["SG_TEST_B"],
+        os.environ["SG_TEST_C"],
+    ) == ("one", "two words", "three")
+    assert os.environ["SG_TEST_SET"] == "kept"
+    assert server.load_env_file(tmp_path / "missing.env") == []

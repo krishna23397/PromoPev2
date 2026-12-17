@@ -1262,7 +1262,9 @@ MATCH_METHODS = (
 )
 
 
-def match_plan(data_dir: Path, threshold: float | None = None) -> dict[str, Any]:
+def match_plan(
+    data_dir: Path, threshold: float | None = None, scope: Scope = EVERYTHING
+) -> dict[str, Any]:
     """Agentic matching before it runs: every line's free answer and confidence, the
     lines that would need the model, and what asking it would cost. No model call."""
     from shelfguard.agreements import load_agreements
@@ -1278,7 +1280,12 @@ def match_plan(data_dir: Path, threshold: float | None = None) -> dict[str, Any]
         read_rows(data_dir / "stores.csv"),
         rules["standardize"]["date_order"],
     )
-    deductions = load_deductions(data_dir / "deductions.csv")
+    # The master filter: only its retailers and months, as a run on the filter reads them
+    deductions = [
+        item
+        for item in load_deductions(data_dir / "deductions.csv")
+        if scope.contains(item.retailer_id, item.month)
+    ]
     routes = route_all(
         deductions,
         views,
@@ -1309,7 +1316,42 @@ def match_plan(data_dir: Path, threshold: float | None = None) -> dict[str, Any]
         price_out_per_mtok=price_out,
     )
     ordered = sorted(routes, key=lambda route: (route.confidence, route.deduction_id))
+    # What approval would send, by retailer: the invoices and the money behind them.
+    names = _retailer_names(data_dir)
+    by_id = {item.deduction_id: item for item in deductions}
+    groups: dict[str, dict[str, Any]] = {}
+    for route in routes:
+        if not route.needs_model:
+            continue
+        item = by_id[route.deduction_id]
+        group = groups.setdefault(
+            item.retailer_id,
+            {
+                "retailer_id": item.retailer_id,
+                "retailer": names.get(item.retailer_id, item.retailer_id),
+                "lines": 0,
+                "invoices": set(),
+                "amount": 0.0,
+            },
+        )
+        group["lines"] += 1
+        group["invoices"].add(item.invoice_id)
+        group["amount"] += float(item.amount)
+    by_retailer = sorted(
+        (
+            {
+                **group,
+                "invoices": len(group["invoices"]),
+                "amount": round(group["amount"], 2),
+            }
+            for group in groups.values()
+        ),
+        key=lambda row: -row["amount"],
+    )
     return {
+        "folder": _relative(data_dir),
+        "scope": scope.describe(names),
+        "by_retailer": by_retailer,
         "threshold": level,
         "model": label,
         "approved_in_rules": bool(matching["llm_approved"]),
@@ -2361,7 +2403,17 @@ class Handler(BaseHTTPRequestHandler):
                 level = float(query["threshold"][0]) if query.get("threshold") else None
                 if level is not None and not 0 <= level <= 1:
                     raise ValueError("threshold must be 0..1")
-                self._json(200, match_plan(self.data_dir, level))
+                folder = self.data_dir
+                if query.get("folder") and query["folder"][0].strip():
+                    folder = Path(query["folder"][0].strip()).expanduser()
+                    if not folder.is_absolute():
+                        folder = ROOT / folder
+                    if (
+                        "_key" in folder.parts
+                        or not (folder / "deductions.csv").exists()
+                    ):
+                        raise ValueError(f"{query['folder'][0]} has no deductions.csv")
+                self._json(200, match_plan(folder, level, from_query(query)))
             except (OSError, csv.Error, ValueError) as exc:
                 self._json(409, {"error": str(exc)})
             return
@@ -2686,6 +2738,30 @@ class Handler(BaseHTTPRequestHandler):
         self._json(202, JOB.snapshot())
 
 
+def load_env_file(path: Path) -> list[str]:
+    """Read KEY=value lines from .env into the environment, so the desk finds the model
+    without --env-file. A variable already set (the shell, systemd, --env-file) wins.
+    Returns the names it set; values are never printed."""
+
+    if not path.is_file():
+        return []
+    added = []
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.removeprefix("export ").split("=", 1)
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        elif " #" in value:
+            value = value.split(" #", 1)[0].rstrip()
+        if key.isidentifier() and key not in os.environ:
+            os.environ[key] = value
+            added.append(key)
+    return added
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serve the ShelfGuard desk")
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data" / "out")
@@ -2712,6 +2788,11 @@ def main() -> None:
                 f"{ui} has no index.html: build the app first (npx vite build)"
             )
         Handler.ui_dir = ui
+    loaded = load_env_file(ROOT / ".env")
+    if loaded:
+        print(
+            f"read {len(loaded)} settings from .env (model: {_model_provider() or 'none'})"
+        )
     Handler.data_dir = args.data_dir.resolve()
     Handler.results_path = args.results.resolve()
     # With a model in .env the desk starts with it on; the switch on the Run page turns it off.

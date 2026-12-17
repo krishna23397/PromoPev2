@@ -9,7 +9,7 @@ DATA_DIR ?= data/out
 SAMPLE := examples/sample_reviews
 SAMPLE_DATA_DIR ?= $(SAMPLE)/data/out
 
-.PHONY: help setup check format data clumsy silos ingest eval demo ui benchmark method-examples quality rules sample-data sample-eval sample-demo clean
+.PHONY: help setup check format data clumsy real-business silos ingest eval demo ui benchmark method-examples quality rules sample-data sample-eval sample-demo clean
 
 help:
 	@echo "make setup         create .venv and install everything (uv)"
@@ -17,6 +17,7 @@ help:
 	@echo "make format        apply ruff formatting and safe lint fixes"
 	@echo "make data SEED=42 OUT=data/out   run data/generate.py (key goes to OUT/_key/)"
 	@echo "make clumsy                      garble references and rep notes of data/out -> data/clumsy"
+	@echo "make real-business               one demo folder: clean + clumsy + review faults -> data/real_business"
 	@echo "make silos                       data/out as raw ERP, finance, field app and DMS exports -> data/silos"
 	@echo "make ingest RAW=data/silos       standardize raw exports -> data/standardized (+ standardize_report.json)"
 	@echo "make eval DATA_DIR=data/out      unattended run -> research/results.json + scorecard.md"
@@ -48,6 +49,10 @@ data:
 # Clumsy mode: harder references and rep notes on top of data/out (settings: data/generator.yaml clumsy:).
 clumsy:
 	uv run python data/clumsy.py --src data/out --out data/clumsy
+
+# Demo folder with every kind of data: normal lines, clumsy references, and four faults for Review data.
+real-business:
+	uv run python data/real_business.py --src data/out --out data/real_business
 
 # Raw silos: the same data as the ERP, finance, field app and distributors export it.
 silos:

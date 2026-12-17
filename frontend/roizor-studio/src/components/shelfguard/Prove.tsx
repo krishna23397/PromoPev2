@@ -19,8 +19,8 @@ import { Icon } from "@/components/studio/Icon";
 import { ChartColumnIcon, ClockIcon, CpuIcon, FlaskIcon, GaugeIcon, MicroscopeIcon, PlayIcon, ScanSearchIcon, ShieldCheckIcon, WalletIcon, WorkflowIcon } from "@/lib/icons";
 import { openPipelineInStudio } from "@/lib/pipeline";
 import { navigate } from "@/lib/router";
-import { STEPS, higher, lower, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type BudgetPeriod, type Connectors, type Job, type MatchPlan, type Metrics, type ModelLabels, type Overview, type RunConfig, type ScopeChoices, type Score } from "@/lib/shelfguard";
-import { isEverything, retailerText, scopeBody, spanText, useScope } from "@/lib/scope";
+import { STEPS, api, inr, higher, lower, modelName, num, pct, running, sectionPath, stepProgress, useApi, type Benchmark, type BenchmarkMethod, type BudgetPeriod, type Connectors, type Job, type MatchPlan, type Metrics, type ModelLabels, type Overview, type RunConfig, type ScopeChoices, type Score } from "@/lib/shelfguard";
+import { isEverything, retailerText, scopeBody, spanText, useScope, type Scope } from "@/lib/scope";
 import { AlreadyDone, BarChart, DataTable, ErrorBox, Kpi, Section, StatusIcon } from "./parts";
 import { MetricsSkeleton, ResearchSkeleton, RunSkeleton } from "./Skeleton";
 
@@ -59,6 +59,7 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
   const start = async () => {
     setErr("");
     try {
+      // The page's run handler asks for the model approval when it is needed (useModelApproval)
       await onRun({ ...form, scope: runScope });
     } catch (e) {
       setErr((e as Error).message);
@@ -143,11 +144,7 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
           </div>
           {form.match_method === "agentic" && (
             <div className="sg-form__full">
-              <MatchPlanPanel
-                approved={!!form.llm_approved && form.use_model && !!provider}
-                canApprove={form.use_model && !!provider}
-                onApprove={(v) => set("llm_approved", v)}
-              />
+              <MatchPlanPanel folder={form.source === "folder" ? form.folder : ""} scope={runScope} />
             </div>
           )}
           {filtered && (
@@ -212,7 +209,7 @@ export function RunView({ job, onRun }: { job: Job | null; onRun: (c: Partial<Ru
 }
 
 type MethodExample = { deduction_id: string; reference_text: string; got: string[]; right: string[]; why: string; confidence?: number; sent_to_model?: boolean };
-type MethodEntry = { rule: string; right: number; wrong: number; lines: number; causes: { cause: string; lines: number; examples: MethodExample[] }[]; wrong_but_sent_to_model?: number; wrong_and_kept?: number };
+type MethodEntry = { rule: string; right: number; wrong: number; lines: number; causes: { cause: string; lines: number; examples: MethodExample[] }[]; wrong_but_sent_to_model?: number; wrong_and_kept?: number; model_run?: { threshold_lines: number; calls: number; cost_usd: number; seconds: number; input_tokens: number } };
 type MethodReport = {
   truth: string;
   rules: Record<string, string>;
@@ -254,7 +251,7 @@ function MethodExamples() {
         selected={method}
         onRow={(row) => setMethod(row.method)}
         columns={[
-          { key: "method", label: "Method", width: "110px" },
+          { key: "method", label: "Method", width: "150px", render: (row) => (row.method === "agentic_approved" ? "agentic + model (approved)" : row.method) },
           { key: "right", label: "Right", num: true },
           { key: "wrong", label: "Wrong", num: true },
           { key: "rule", label: "What it does", render: (row) => <span className="small">{row.rule}</span> },
@@ -262,6 +259,9 @@ function MethodExamples() {
       />
       {method === "agentic" && entry?.wrong ? (
         <p className="small">{`Of agentic's ${entry.wrong} wrong free answers, ${entry.wrong_but_sent_to_model} are lines it sends to the model with approval; ${entry.wrong_and_kept} are kept without asking. It would ask about ${ask.lines} lines in ${ask.calls} calls (~${num(ask.input_tokens)} tokens in).`}</p>
+      ) : null}
+      {method === "agentic_approved" && entry?.model_run ? (
+        <p className="small">{`With approval, the ${entry.model_run.threshold_lines} lines under the 30% confidence threshold went to the model: ${entry.model_run.calls} calls, ~${num(entry.model_run.input_tokens)} tokens in, $${entry.model_run.cost_usd.toFixed(4)}. Right goes from ${set.methods.agentic?.right ?? "?"} to ${entry.right} of ${entry.lines}; every other line stayed free (rules or fuzzy).`}</p>
       ) : null}
       {entry && entry.causes.length === 0 && <p className="small muted">{`${method} gets every line right on the ${set.data} data.`}</p>}
       {entry?.causes.map((group) => (
@@ -306,8 +306,97 @@ function MethodExamples() {
 
 /** Agentic matching, before the run: who answers each line for free, which lines need the
  * model, and what asking it would cost. The model is called only when this is approved. */
-function MatchPlanPanel({ approved, canApprove, onApprove }: { approved: boolean; canApprove: boolean; onApprove: (v: boolean) => void }) {
-  const plan = useApi<MatchPlan>("/api/match/plan");
+/** The agentic plan for a folder ("" = the desk's data) and the master filter (null = everything) */
+const planPath = (folder: string, scope?: Scope | null) => {
+  const q = new URLSearchParams();
+  if (folder.trim()) q.set("folder", folder.trim());
+  if (scope?.retailers.length) q.set("retailers", scope.retailers.join(","));
+  if (scope?.from) q.set("from", scope.from);
+  if (scope?.to) q.set("to", scope.to);
+  const text = q.toString();
+  return `/api/match/plan${text ? `?${text}` : ""}`;
+};
+
+/**
+ * The one way a page starts a run. A run that would call the model for agentic matching (agentic, model on, and
+ * unsure lines in its folder and filter) first opens the approval dialog: the lines by retailer, their invoices and
+ * money, and the cost. Every run starts unapproved unless that dialog approves it, so a repeat never reuses an approval.
+ */
+export function useModelApproval(launch: (c: Partial<RunConfig>) => Promise<unknown>, onError: (message: string) => void) {
+  const [ask, setAsk] = useState<{ plan: MatchPlan; config: Partial<RunConfig> } | null>(null);
+  const request = async (config: Partial<RunConfig>) => {
+    const base = { ...config, llm_approved: false };
+    if (base.match_method === "agentic" && base.use_model) {
+      const plan = await api<MatchPlan>(planPath(base.source === "folder" ? base.folder ?? "" : "", base.scope));
+      if (plan.model && plan.summary.needs_model > 0) {
+        setAsk({ plan, config: base });
+        return;
+      }
+    }
+    await launch(base);
+  };
+  const go = (approved: boolean) => {
+    if (!ask) return;
+    const config = { ...ask.config, llm_approved: approved };
+    setAsk(null);
+    launch(config).catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)));
+  };
+  const dialog = ask ? <ApproveModelDialog plan={ask.plan} onApprove={() => go(true)} onDecline={() => go(false)} onCancel={() => setAsk(null)} /> : null;
+  return { request, dialog };
+}
+
+/**
+ * The approval, asked when Run is pressed and before any model call: which lines would go to the model, by retailer
+ * (invoices and money), and what it would cost. Approve sends only those lines; Run without the model keeps the free answers.
+ */
+export function ApproveModelDialog({ plan, onApprove, onDecline, onCancel }: { plan: MatchPlan; onApprove: () => void; onDecline: () => void; onCancel: () => void }) {
+  const est = plan.estimate;
+  const over = est.cost_usd != null && est.cost_usd > plan.max_cost_usd;
+  const rows = plan.by_retailer;
+  const total = rows.reduce((a, r) => ({ lines: a.lines + r.lines, invoices: a.invoices + r.invoices, amount: a.amount + r.amount }), { lines: 0, invoices: 0, amount: 0 });
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onCancel]);
+  return (
+    <div className="sg-modal__backdrop" onClick={onCancel}>
+      <div className="sg-modal" role="dialog" aria-modal="true" aria-labelledby="sg-approve-title" onClick={(e) => e.stopPropagation()}>
+        <h2 id="sg-approve-title" className="sg-modal__title">{`Approve the model for ${plan.summary.needs_model} unsure lines?`}</h2>
+        <p className="small" style={{ margin: 0 }}>
+          {`${plan.scope === "every retailer, every month" ? "" : `Filter: ${plan.scope}. `}The rules and fuzzy matching answered ${num(plan.summary.lines - plan.summary.needs_model)} of ${num(plan.summary.lines)} lines for free in ${plan.folder}. These ${plan.summary.needs_model} are under the ${Math.round(plan.threshold * 100)}% confidence threshold. Nothing is sent to the model until you approve.`}
+        </p>
+        <DataTable
+          flat
+          label="Lines that would go to the model, by retailer"
+          rows={[...rows, { retailer_id: "", retailer: "Total", lines: total.lines, invoices: total.invoices, amount: total.amount }]}
+          rowKey={(r) => r.retailer_id || "total"}
+          columns={[
+            { key: "retailer", label: "Retailer", render: (r) => (r.retailer_id ? <span>{r.retailer} <span className="muted small mono">{r.retailer_id}</span></span> : <b>Total</b>) },
+            { key: "invoices", label: "Invoices", num: true, render: (r) => num(r.invoices) },
+            { key: "lines", label: "Lines", num: true, render: (r) => num(r.lines) },
+            { key: "amount", label: "Amount", num: true, render: (r) => (r.retailer_id ? inr(r.amount) : <b>{inr(r.amount)}</b>) },
+          ]}
+        />
+        <p className="small" style={{ margin: 0 }}>
+          {`Model ${modelName(plan.model) || "from .env"}: ${est.calls} calls, ~${num(est.input_tokens)} tokens in, ~${num(est.output_tokens)} out, `}
+          <b>{est.cost_usd == null ? "unpriced" : `≈ $${est.cost_usd.toFixed(4)}`}</b>
+          {`. Spend limit $${plan.max_cost_usd.toFixed(2)} a run.`}
+        </p>
+        {over && <p className="small sev-error" style={{ margin: 0 }}>The estimate is over the spend limit (matching.llm_max_cost_usd), so the model would not be called. Raise the limit on Rules, or run without the model.</p>}
+        <div className="sg-modal__actions">
+          <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
+          <span className="sg-grow" />
+          <Button variant="secondary" size="sm" onClick={onDecline}>Run without the model</Button>
+          <Button variant="primary" size="sm" disabled={over} onClick={onApprove}>{`Approve and run (${plan.summary.needs_model} lines)`}</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MatchPlanPanel({ folder, scope }: { folder: string; scope: Scope | null }) {
+  const plan = useApi<MatchPlan>(planPath(folder, scope));
   if (plan.error) return <ErrorBox error={plan.error} />;
   if (!plan.data) return <p className="small muted">Reading every line three ways…</p>;
   const p = plan.data;
@@ -323,17 +412,11 @@ function MatchPlanPanel({ approved, canApprove, onApprove }: { approved: boolean
         <Kpi label="Need the model" value={num(p.summary.needs_model)} note={`Confidence under ${p.threshold}: no free method can be trusted`} />
         <Kpi label="Model cost" value={est.lines ? cost : "$0"} note={est.lines ? `${est.calls} calls, ~${num(est.input_tokens)} tokens in, ~${num(est.output_tokens)} out` : "Nothing to ask"} />
       </div>
-      <Switch
-        label={`Approve the model for the ${p.summary.needs_model} unsure lines`}
-        description={
-          canApprove
-            ? `Only these lines are sent, batched per retailer. Over $${p.max_cost_usd.toFixed(2)} (matching.llm_max_cost_usd) nothing is sent.`
-            : "Tick 'Use the model from .env' first. Without approval the free answers stand and the lines are listed as pending."
-        }
-        checked={approved}
-        disabled={!canApprove || !p.summary.needs_model}
-        onChange={(e) => onApprove(e.target.checked)}
-      />
+      {p.summary.needs_model > 0 && (
+        <p className="small muted" style={{ margin: 0 }}>
+          {`With 'Use the model from .env' on, Run asks for approval first: these ${p.summary.needs_model} lines by retailer, their invoices and amount, and the cost. Without approval the free answers stand.`}
+        </p>
+      )}
       {unsure.length > 0 && (
         <DataTable
           flat

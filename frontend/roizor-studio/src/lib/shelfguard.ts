@@ -62,6 +62,11 @@ export type MatchRoute = {
   needs_model: boolean;
 };
 export type MatchPlan = {
+  folder: string;
+  /** The master filter the plan read, in words */
+  scope: string;
+  /** The lines approval would send, by retailer: invoices and money */
+  by_retailer: { retailer_id: string; retailer: string; lines: number; invoices: number; amount: number }[];
   threshold: number;
   model: string;
   approved_in_rules: boolean;

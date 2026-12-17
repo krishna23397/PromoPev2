@@ -6,6 +6,7 @@
   "fuzzy_basic": "scores each deal by word overlap with the text and keeps only the top one.",
   "fuzzy": "reads lookalike letters (O for 0, l for 1), zero padding, agreement numbers and serials, and checks the deal against the stores and month.",
   "agentic": "takes the free answer (rules, or fuzzy when it is sure) and sends the unsure lines to the model, only with approval.",
+  "agentic_approved": "agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json.",
   "model": "reads the text like a person, against the retailer's agreements; it costs money and can be wrong."
  },
  "datasets": [
@@ -1346,6 +1347,128 @@
      ],
      "wrong_but_sent_to_model": 14,
      "wrong_and_kept": 0
+    },
+    "agentic_approved": {
+     "rule": "agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json.",
+     "right": 592,
+     "wrong": 8,
+     "lines": 600,
+     "causes": [
+      {
+       "cause": "a scanned letter in place of a digit (O for 0, l for 1)",
+       "lines": 4,
+       "examples": [
+        {
+         "deduction_id": "D0085",
+         "retailer_id": "R008",
+         "reference_text": "AO30 and agmt # 48 pls chk",
+         "got": [],
+         "right": [
+          "A030",
+          "A048"
+         ],
+         "why": "'AO30' is A030. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A030, A048."
+        },
+        {
+         "deduction_id": "D0272",
+         "retailer_id": "R008",
+         "reference_text": "Promo NV-R008-26-Z61Z",
+         "got": [],
+         "right": [
+          "A083"
+         ],
+         "why": "'NV-R008-26-Z61Z' is A083. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A083."
+        },
+        {
+         "deduction_id": "D0350",
+         "retailer_id": "R003",
+         "reference_text": "As per agmt A16B, 05/2026",
+         "got": [],
+         "right": [
+          "A168"
+         ],
+         "why": "'A16B' is A168. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A168."
+        },
+        {
+         "deduction_id": "D0415",
+         "retailer_id": "R001",
+         "reference_text": "Ao7I Jul 2026 claim",
+         "got": [],
+         "right": [
+          "A071"
+         ],
+         "why": "'Ao7I' is A071. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A071."
+        }
+       ]
+      },
+      {
+       "cause": "the agreement named by its number ('agrmt no. 14'), not its code",
+       "lines": 2,
+       "examples": [
+        {
+         "deduction_id": "D0027",
+         "retailer_id": "R007",
+         "reference_text": "Nov 2025: NV-R007-25-776l, agreement no 26",
+         "got": [],
+         "right": [
+          "A026",
+          "A023"
+         ],
+         "why": "'agreement no 26' is A026. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A026, A023."
+        },
+        {
+         "deduction_id": "D0397",
+         "retailer_id": "R006",
+         "reference_text": "As per agmt contract no. 95, 07/2026",
+         "got": [],
+         "right": [
+          "A095"
+         ],
+         "why": "'contract no. 95' is A095. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A095."
+        }
+       ]
+      },
+      {
+       "cause": "only the serial of the promo code ('...4463')",
+       "lines": 1,
+       "examples": [
+        {
+         "deduction_id": "D0067",
+         "retailer_id": "R003",
+         "reference_text": "promo serial 6425 12/2025",
+         "got": [],
+         "right": [
+          "A010"
+         ],
+         "why": "'serial 6425' is A010. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A010."
+        }
+       ]
+      },
+      {
+       "cause": "the promo code broken into scrambled pieces",
+       "lines": 1,
+       "examples": [
+        {
+         "deduction_id": "D0560",
+         "retailer_id": "R008",
+         "reference_text": "RE 3526 / NV R008 26 wala deduction",
+         "got": [],
+         "right": [
+          "A109"
+         ],
+         "why": "No free reading puts the pieces back together. This method agentic after approval: the unsure lines (confidence under 0.3) answered by the model, the rest free. From the recorded run in research/agentic_approved_clumsy.json. It answered no agreement; right is A109."
+        }
+       ]
+      }
+     ],
+     "model_run": {
+      "threshold_lines": 42,
+      "calls": 5,
+      "cost_usd": 0.001976,
+      "seconds": 109.5,
+      "input_tokens": 8770,
+      "output_tokens": 2198
+     }
     }
    },
    "model_would_be_asked": {

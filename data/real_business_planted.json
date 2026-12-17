@@ -1,0 +1,65 @@
+{
+ "folder": "data/real_business",
+ "from": "data/out",
+ "clumsy": {
+  "references_garbled": 160,
+  "notes_rewritten": 1430,
+  "styles": {
+   "id:agreement_number": 18,
+   "id:ocr": 19,
+   "id:spaced": 20,
+   "id:spelled_number": 2,
+   "promo:ocr": 23,
+   "promo:scrambled": 30,
+   "promo:serial_only": 30,
+   "promo:spaced": 20
+  }
+ },
+ "review_faults": [
+  {
+   "fault": "deal missing its monthly fee",
+   "where": "agreements/A060.md",
+   "kind": "agreement_missing_fields",
+   "deal": "A060",
+   "lines": [
+    "D0024",
+    "D0136",
+    "D0211"
+   ]
+  },
+  {
+   "fault": "deal term ends before it starts",
+   "where": "agreements/A131.md",
+   "kind": "agreement_dates_reversed",
+   "deal": "A131",
+   "was": "Jun 2026 – Jul 2026",
+   "lines": [
+    "D0348",
+    "D0401"
+   ]
+  },
+  {
+   "fault": "store visit with shelf share 150%",
+   "where": "visits.csv, visit V00030",
+   "kind": "visit_bad_value",
+   "deal": "A007",
+   "store": "S0099",
+   "month": "2025-11",
+   "was": "53.6",
+   "lines": [
+    "D0041"
+   ]
+  },
+  {
+   "fault": "store visit entered twice",
+   "where": "visits.csv, visit V00035",
+   "kind": "visit_duplicate_id",
+   "deal": "A014",
+   "store": "S0246",
+   "month": "2025-11",
+   "lines": [
+    "D0009"
+   ]
+  }
+ ]
+}

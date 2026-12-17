@@ -542,3 +542,9 @@
 .sg-faqbar > summary::-webkit-details-marker { display: none; }
 .sg-faqbar > summary > :first-child { color: var(--brand-select); }
 .sg-faqbar__list { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* The model approval Run asks for */
+.sg-modal__backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: var(--modal-backdrop); }
+.sg-modal { width: min(720px, 100%); max-height: calc(100vh - 48px); overflow: auto; display: grid; gap: 12px; padding: 20px 22px; border-radius: 14px; background: var(--page-surface); color: var(--page-ink); box-shadow: var(--modal-shadow); }
+.sg-modal__title { margin: 0; font-size: 17px; font-weight: 650; }
+.sg-modal__actions { display: flex; align-items: center; gap: 8px; }

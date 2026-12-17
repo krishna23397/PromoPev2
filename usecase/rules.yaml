@@ -1,11 +1,14 @@
 # ShelfGuard rules. Written by shelfguard.rules_config; see the defaults there.
 auto_file_limit_inr: null
 matching:
-  method: normalized
+  method: agentic
   guard_references: true
   llm_batch_size: 10
   llm_line_cap: 100
   llm_can_override: false
+  llm_threshold: 0.3
+  llm_approved: true
+  llm_max_cost_usd: 0.5
 findings:
   check_order:
   - duplicate
@@ -105,6 +108,11 @@ data_quality:
   - agreement_id
 standardize:
   date_order: DMY
+ingest:
+  enabled: false
+  min_similarity: 0.6
+  use_model: false
+  model_approved: false
 agent:
   enabled: true
   case_cap: 12
